@@ -13,7 +13,7 @@ import android.os.Looper;
 import java.util.List;
 import java.util.Locale;
 
-/** Foreground service: scan berkala + auto paper buy/sell. Android bisa membatasi di latar; notifikasi selalu tampil. */
+/** Foreground service: scan berkala + auto paper long/short searah tren. Android bisa membatasi di latar; notifikasi selalu tampil. */
 public class TradeService extends Service {
     public static final String CHANNEL = "autotrading";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -29,7 +29,7 @@ public class TradeService extends Service {
                     summary = Engine.runAuto(getApplicationContext(), signals);
                     if (!signals.isEmpty()) {
                         Engine.Signal top = signals.get(0);
-                        summary += " | Teratas: " + top.symbol + " skor " + String.format(Locale.US, "%.0f", top.score)
+                        summary += " | Teratas: " + top.symbol + " arah " + top.direction + " skor " + String.format(Locale.US, "%.0f", top.score)
                             + " (" + top.gatesPassed + "/9 syarat).";
                     }
                 } catch (Exception e) {
@@ -65,7 +65,7 @@ public class TradeService extends Service {
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Auto Trading Paper", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Status scan dan auto paper buy/sell");
+            ch.setDescription("Status scan dan auto paper long/short");
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }

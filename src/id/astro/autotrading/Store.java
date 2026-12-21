@@ -129,7 +129,11 @@ public class Store {
         e.remove("positions"); e.remove("journal");
         e.putString("cash", String.valueOf(modal()));
         e.putString("realized", "0");
-        for (String s : Engine.SYMBOLS) { e.remove("stable_" + s); e.remove("stableAt_" + s); e.remove("cool_" + s); }
+        for (String s : Engine.SYMBOLS) {
+            e.remove("stable_" + s); e.remove("stableAt_" + s); e.remove("cool_" + s);
+            e.remove("stable_" + s + "_L"); e.remove("stableAt_" + s + "_L");
+            e.remove("stable_" + s + "_S"); e.remove("stableAt_" + s + "_S");
+        }
         e.apply();
         addJournal("Paper direset. Modal bohongan " + rp(modal()) + ".");
     }

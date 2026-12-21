@@ -1,6 +1,6 @@
 {
-  "versionName": "1.2.0",
-  "versionCode": 6,
+  "versionName": "1.3.0",
+  "versionCode": 7,
   "apk": "releases/auto-trading-crypto-gold.apk.b64",
-  "changelog": "v1.2.0: risk manager otomatis. Ketik modal (mis. Rp100.000) langsung keluar rencana aman: risiko per posisi, maks posisi, eksposur, cadangan cash, cap per posisi, contoh pasang + SL/TP dalam % dan Rp. Modal kecil risiko 1%/2 posisi/eksposur 60%, menengah 1,5%/3/75%, besar maks 2%/4/80%. Risiko % bisa dioverride manual, kosong = otomatis. Mesin nolak posisi baru bila batas posisi/eksposur/cadangan kena. Paper trading, bukan nasihat keuangan."
+  "changelog": "v1.3.0: deteksi arah otomatis + live trading/chart. Lagi naik pasang LONG, lagi turun pasang SHORT (paper/simulasi, bukan margin asli), sideways TUNGGU. Gerbang 9 syarat cerminan buat kedua arah (skor, EMA 1j/4j/harian, ADX, RSI sehat per arah, volume, divergensi, ruang gerak, stabil 3 putaran), SL/TP/trailing menyesuaikan arah, risk manager modal v1.2.0 tetap berlaku. Tab Live baru: candlestick chart canvas (pilih aset, 1j/4j/harian, EMA9/EMA21, garis harga terakhir), harga live 9 aset berkedip hijau/merah refresh 15 detik, panel arah terdeteksi, posisi terbuka PnL live + tombol tutup manual."
 }

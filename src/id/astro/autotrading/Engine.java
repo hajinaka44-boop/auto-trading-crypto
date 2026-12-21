@@ -17,7 +17,8 @@ public class Engine {
     public static final String[] PAIRS   = {"XXBTZUSD","XETHZUSD","SOLUSD","XRPUSD","ADAUSD","LINKUSD","AVAXUSD","XDGUSD","PAXGUSD"};
     public static final String[] NAMES   = {"Bitcoin","Ethereum","Solana","XRP","Cardano","Chainlink","Avalanche","Dogecoin","Emas (PAXG)"};
 
-    public static class Candle { double o,h,l,c,v; long t; }
+    public static class Candle { public double o,h,l,c,v; public long t; }
+    public static class LivePrice { public String symbol; public double price, change24; }
     public static class Signal {
         public String symbol, name, verdict, detail;
         public double price, change24, score, rsi, adx, ema9, ema21, atr, support, resistance, volRatio;
@@ -25,8 +26,15 @@ public class Engine {
         public int gatesPassed, stable;
         public double[] spark = new double[0]; // close 4j terakhir buat sparkline UI
         public double macd;
+        /** Arah terdeteksi otomatis: 1=LONG (pasang naik), -1=SHORT (pasang turun, paper), 0=SIDEWAYS/TUNGGU. */
+        public int side;
+        public String direction = "SIDEWAYS";
         public String[] gateNames = {"Skor >= 60","Tren EMA naik","TF 1j/4j/harian searah","ADX bertenaga (>=20)",
             "RSI 45-72","Volume mendukung","Tanpa divergensi bearish","Ruang naik cukup","Stabil 3 putaran"};
+        public static final String[] GATE_LONG = {"Skor >= 60","Tren EMA naik","TF 1j/4j/harian naik searah","ADX bertenaga (>=20)",
+            "RSI 45-72 (sehat buat naik)","Volume mendukung","Tanpa divergensi bearish","Ruang naik cukup","Stabil 3 putaran"};
+        public static final String[] GATE_SHORT = {"Skor <= -60","Tren EMA turun","TF 1j/4j/harian turun searah","ADX bertenaga (>=20)",
+            "RSI 28-55 (sehat buat turun, belum oversold)","Volume mendukung","Tanpa divergensi bullish","Ruang turun cukup","Stabil 3 putaran"};
         public String gateText() {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 9; i++) sb.append(gates[i] ? "✅ " : "⬜ ").append(gateNames[i]).append("\n");
@@ -129,6 +137,54 @@ public class Engine {
         double price = cs.get(cs.size() - 1).c;
         return ema(cs, 9) > ema(cs, 21) && price > ema(cs, 21);
     }
+    static boolean trendDown(List<Candle> cs) {
+        if (cs.size() < 25) return false;
+        double price = cs.get(cs.size() - 1).c;
+        return ema(cs, 9) < ema(cs, 21) && price < ema(cs, 21);
+    }
+    /** Seri EMA buat overlay chart live. */
+    public static double[] emaSeries(List<Candle> cs, int n) {
+        double[] out = new double[cs.size()];
+        if (cs.isEmpty()) return out;
+        double k = 2.0 / (n + 1), e = cs.get(0).c;
+        out[0] = e;
+        for (int i = 1; i < cs.size(); i++) { e = cs.get(i).c * k + e * (1 - k); out[i] = e; }
+        return out;
+    }
+    /** Candle publik buat live chart (interval menit: 60/240/1440). */
+    public static List<Candle> candles(int idx, int intervalMin) throws Exception {
+        return ohlc(PAIRS[idx], intervalMin);
+    }
+    /** Harga live 9 aset sekali request (Ticker Kraken). */
+    public static List<LivePrice> livePrices() throws Exception {
+        StringBuilder q = new StringBuilder();
+        for (int i = 0; i < PAIRS.length; i++) { if (i > 0) q.append(','); q.append(PAIRS[i]); }
+        JSONObject root = new JSONObject(httpGet("https://api.kraken.com/0/public/Ticker?pair=" + q));
+        JSONArray err = root.optJSONArray("error");
+        if (err != null && err.length() > 0) throw new Exception(err.optString(0));
+        JSONObject result = root.getJSONObject("result");
+        List<LivePrice> out = new ArrayList<>();
+        for (int i = 0; i < PAIRS.length; i++) {
+            JSONObject t = result.optJSONObject(PAIRS[i]);
+            if (t == null) { // kunci alternatif Kraken, mis. XXBTZUSD vs XBTUSD
+                java.util.Iterator<String> keys = result.keys();
+                while (keys.hasNext() && t == null) {
+                    String k = keys.next();
+                    if (k.contains(SYMBOLS[i].equals("BTC") ? "XBT" : SYMBOLS[i].equals("DOGE") ? "XDG" : SYMBOLS[i]))
+                        t = result.optJSONObject(k);
+                }
+            }
+            if (t == null) continue;
+            LivePrice lp = new LivePrice();
+            lp.symbol = SYMBOLS[i];
+            JSONArray c = t.optJSONArray("c");
+            lp.price = c != null && c.length() > 0 ? c.optDouble(0) : 0;
+            double open = t.optDouble("o", 0);
+            lp.change24 = open > 0 && lp.price > 0 ? (lp.price / open - 1) * 100 : 0;
+            if (lp.price > 0) out.add(lp);
+        }
+        return out;
+    }
 
     public static Signal analyze(Context ctx, int idx) throws Exception {
         Store store = new Store(ctx);
@@ -172,61 +228,95 @@ public class Engine {
             for (int i = h4.size() - 12; i < h4.size(); i++) highNew = Math.max(highNew, h4.get(i).h);
             bearDiv = highNew > highOld && s.rsi < rsiOld - 3 && s.rsi > 55;
         }
+        // divergensi bullish sederhana: harga bikin low lebih rendah, RSI naik (bahaya buat short)
+        boolean bullDiv = false;
+        if (h4.size() > 30) {
+            List<Candle> older = h4.subList(0, h4.size() - 12);
+            double rsiOld = rsi(older, 14);
+            double lowOld = Double.MAX_VALUE, lowNew = Double.MAX_VALUE;
+            for (int i = Math.max(0, h4.size() - 36); i < h4.size() - 12; i++) lowOld = Math.min(lowOld, h4.get(i).l);
+            for (int i = h4.size() - 12; i < h4.size(); i++) lowNew = Math.min(lowNew, h4.get(i).l);
+            bullDiv = lowNew < lowOld && s.rsi > rsiOld + 3 && s.rsi < 45;
+        }
         boolean tfUp = trendUp(h1) && trendUp(h4) && trendUp(d1);
+        boolean tfDown = trendDown(h1) && trendDown(h4) && trendDown(d1);
         double roomPct = s.price > 0 ? (res - s.price) / s.price * 100 : 0;
+        double roomDownPct = s.price > 0 ? (s.price - sup) / s.price * 100 : 0;
 
-        // Skor -100..100
+        // Skor -100..100, dua arah: positif = tekanan naik, negatif = tekanan turun.
+        // ADX/volume memperkuat arah tren yang sedang jalan, bukan selalu positif.
+        int dirSign = s.ema9 > s.ema21 ? 1 : -1;
         double score = 0;
         score += s.ema9 > s.ema21 ? 22 : -22;
         score += s.price > s.ema21 ? 14 : -14;
-        score += tfUp ? 20 : (trendUp(h4) ? 6 : -12);
+        score += tfUp ? 20 : tfDown ? -20 : trendUp(h4) ? 6 : trendDown(h4) ? -6 : 0;
         score += macd > 0 ? 10 : -10;
-        if (s.rsi >= 50 && s.rsi <= 68) score += 14;
-        else if (s.rsi > 72) score -= 10;
-        else if (s.rsi < 35) score -= 8;
-        else score += 2;
-        score += s.adx >= 25 ? 10 : (s.adx >= 20 ? 6 : -4);
-        score += s.volRatio >= 1.1 ? 8 : (s.volRatio >= 0.8 ? 2 : -5);
+        if (s.rsi > 72) score -= 10;                       // overbought, rawan koreksi
+        else if (s.rsi >= 55) score += 14;                 // momentum naik sehat
+        else if (s.rsi >= 45) score += 4;
+        else if (s.rsi >= 35) score -= 4;
+        else if (s.rsi >= 28) score -= 14;                 // momentum turun sehat
+        else score -= 2;                                   // oversold, rawan pantulan
+        score += (s.adx >= 25 ? 10 : s.adx >= 20 ? 6 : -4) * dirSign;
+        score += (s.volRatio >= 1.1 ? 8 : s.volRatio >= 0.8 ? 2 : -5) * dirSign;
         score += Math.max(-10, Math.min(10, s.change24 * 1.5));
         if (bearDiv) score -= 12;
+        if (bullDiv) score += 12;
         s.score = Math.max(-100, Math.min(100, score));
 
-        // Stabilitas: naik hanya bila putaran berjarak >=10 menit
-        long now = System.currentTimeMillis();
-        boolean coreGood = s.score >= 60 && s.ema9 > s.ema21 && tfUp;
-        int stable = store.stableCount(s.symbol);
-        if (coreGood) {
-            if (now - store.stableAt(s.symbol) >= 10 * 60 * 1000L) {
-                stable = Math.min(9, stable + 1);
-                store.setStable(s.symbol, stable, now);
-            }
-        } else if (stable != 0) {
-            stable = 0; store.setStable(s.symbol, 0, now);
-        }
-        s.stable = stable;
+        // Deteksi arah otomatis
+        if (s.score >= 35 && s.ema9 > s.ema21) { s.side = 1; s.direction = "NAIK"; }
+        else if (s.score <= -35 && s.ema9 < s.ema21) { s.side = -1; s.direction = "TURUN"; }
+        else { s.side = 0; s.direction = "SIDEWAYS"; }
 
-        s.gates[0] = s.score >= 60;
-        s.gates[1] = s.ema9 > s.ema21 && s.price > s.ema21;
-        s.gates[2] = tfUp;
-        s.gates[3] = s.adx >= 20;
-        s.gates[4] = s.rsi >= 45 && s.rsi <= 72;
-        s.gates[5] = s.volRatio >= 0.9;
-        s.gates[6] = !bearDiv;
-        s.gates[7] = roomPct >= 4 || s.price >= res * 0.995;
-        s.gates[8] = stable >= 3;
+        // Stabilitas per arah: naik hanya bila putaran berjarak >=10 menit.
+        // Arah berbalik = hitungan arah lama direset, nggak bisa numpang stabil.
+        long now = System.currentTimeMillis();
+        boolean coreLong = s.score >= 60 && s.ema9 > s.ema21 && tfUp;
+        boolean coreShort = s.score <= -60 && s.ema9 < s.ema21 && tfDown;
+        int stableLong = updateStable(store, s.symbol + "_L", coreLong, now);
+        int stableShort = updateStable(store, s.symbol + "_S", coreShort, now);
+
+        // Gerbang yang ditampilkan = arah terdeteksi (sideways: arah terdekat dari skor)
+        boolean shortSide = s.side < 0 || (s.side == 0 && s.score < 0);
+        s.gateNames = shortSide ? Signal.GATE_SHORT : Signal.GATE_LONG;
+        s.stable = shortSide ? stableShort : stableLong;
+        if (shortSide) {
+            s.gates[0] = s.score <= -60;
+            s.gates[1] = s.ema9 < s.ema21 && s.price < s.ema21;
+            s.gates[2] = tfDown;
+            s.gates[3] = s.adx >= 20;
+            s.gates[4] = s.rsi >= 28 && s.rsi <= 55;
+            s.gates[5] = s.volRatio >= 0.9;
+            s.gates[6] = !bullDiv;
+            s.gates[7] = roomDownPct >= 4 || s.price <= sup * 1.005;
+            s.gates[8] = stableShort >= 3;
+        } else {
+            s.gates[0] = s.score >= 60;
+            s.gates[1] = s.ema9 > s.ema21 && s.price > s.ema21;
+            s.gates[2] = tfUp;
+            s.gates[3] = s.adx >= 20;
+            s.gates[4] = s.rsi >= 45 && s.rsi <= 72;
+            s.gates[5] = s.volRatio >= 0.9;
+            s.gates[6] = !bearDiv;
+            s.gates[7] = roomPct >= 4 || s.price >= res * 0.995;
+            s.gates[8] = stableLong >= 3;
+        }
         int passed = 0; for (boolean g : s.gates) if (g) passed++;
         s.gatesPassed = passed;
 
-        if (passed == 9) s.verdict = "AUTO BUY LAYAK ✅";
-        else if (s.score >= 60) s.verdict = "BAGUS, TUNGGU STABIL";
-        else if (s.score >= 25) s.verdict = "MULAI MENARIK";
-        else if (s.score >= -20) s.verdict = "NETRAL / TUNGGU";
-        else s.verdict = "HINDARI DULU";
+        if (passed == 9 && s.side > 0) s.verdict = "AUTO LONG LAYAK ✅";
+        else if (passed == 9 && s.side < 0) s.verdict = "AUTO SHORT LAYAK ✅ PAPER";
+        else if (s.score >= 60) s.verdict = "NAIK KUAT, TUNGGU STABIL";
+        else if (s.score <= -60) s.verdict = "TURUN KUAT, TUNGGU STABIL";
+        else if (s.side > 0) s.verdict = "ARAH NAIK, BELUM LAYAK";
+        else if (s.side < 0) s.verdict = "ARAH TURUN, BELUM LAYAK";
+        else s.verdict = "SIDEWAYS / TUNGGU";
 
         s.detail = String.format(Locale.US,
-            "Harga %s (%+.2f%% 24j) • Skor %.0f • RSI %.0f • ADX %.0f • Vol x%.2f\nEMA9 %s / EMA21 %s • Support %s • Resistance %s • Stabil %d/3 putaran",
-            Store.usd(s.price), s.change24, s.score, s.rsi, s.adx, s.volRatio,
-            Store.usd(s.ema9), Store.usd(s.ema21), Store.usd(s.support), Store.usd(s.resistance), stable);
+            "Harga %s (%+.2f%% 24j) • Arah %s • Skor %.0f • RSI %.0f • ADX %.0f • Vol x%.2f\nEMA9 %s / EMA21 %s • Support %s • Resistance %s • Stabil %d/3 putaran",
+            Store.usd(s.price), s.change24, s.direction, s.score, s.rsi, s.adx, s.volRatio,
+            Store.usd(s.ema9), Store.usd(s.ema21), Store.usd(s.support), Store.usd(s.resistance), s.stable);
         return s;
     }
 
@@ -236,12 +326,53 @@ public class Engine {
             try { out.add(analyze(ctx, i)); }
             catch (Exception e) { if (errors != null) errors.append(SYMBOLS[i]).append(": ").append(e.getMessage()).append("\n"); }
         }
-        out.sort((a, b) -> Double.compare(b.score, a.score));
+        // Yang paling kuat tekanannya di atas, naik maupun turun.
+        out.sort((a, b) -> Double.compare(Math.abs(b.score), Math.abs(a.score)));
         return out;
     }
 
-    /** Jalankan aturan auto paper: cek SL/TP posisi terbuka, lalu auto-buy yang lolos 9 syarat. Return ringkasan. */
-    public static String runAuto(Context ctx, List<Signal> signals) {
+    static int updateStable(Store store, String key, boolean coreGood, long now) {
+        int stable = store.stableCount(key);
+        if (coreGood) {
+            if (now - store.stableAt(key) >= 10 * 60 * 1000L) {
+                stable = Math.min(9, stable + 1);
+                store.setStable(key, stable, now);
+            }
+        } else if (stable != 0) {
+            stable = 0; store.setStable(key, 0, now);
+        }
+        return stable;
+    }
+
+    /** Tutup posisi manual di harga sekarang (paper). Return pesan hasil. */
+    public static synchronized String closePosition(Context ctx, String sym, double price) {
+        Store store = new Store(ctx);
+        JSONArray kept = new JSONArray();
+        String msg = null;
+        double cash = store.cash(), realized = store.realized(), kurs = store.kurs();
+        for (JSONObject pos : Store.toList(store.positions())) {
+            if (!pos.optString("symbol").equals(sym) || msg != null) { kept.put(pos); continue; }
+            int side = pos.optInt("side", 1);
+            double entry = pos.optDouble("entry"), qty = pos.optDouble("qty");
+            double pnlIdr = side * (price - entry) * qty * kurs;
+            cash += pos.optDouble("valueIdr") + pnlIdr;
+            realized += pnlIdr;
+            store.setCooldown(sym, System.currentTimeMillis() + 24L * 3600 * 1000);
+            msg = "TUTUP MANUAL " + (side < 0 ? "SHORT " : "LONG ") + sym + " di " + Store.usd(price)
+                + " (masuk " + Store.usd(entry) + "). PnL paper " + (pnlIdr >= 0 ? "+" : "") + Store.rp(pnlIdr)
+                + ". Cooldown 24 jam.";
+            store.addJournal(msg);
+        }
+        if (msg == null) return "Posisi " + sym + " nggak ketemu bre.";
+        store.savePositions(kept);
+        store.putDouble("cash", cash);
+        store.putDouble("realized", realized);
+        return msg;
+    }
+
+    /** Jalankan aturan auto paper dua arah: cek SL/TP posisi long/short, lalu buka posisi
+        searah tren yang lolos 9 syarat (long pasang naik, short pasang turun simulasi). */
+    public static synchronized String runAuto(Context ctx, List<Signal> signals) {
         Store store = new Store(ctx);
         StringBuilder log = new StringBuilder();
         JSONArray positions = store.positions();
@@ -254,38 +385,40 @@ public class Engine {
             String sym = pos.optString("symbol");
             Signal sig = find(signals, sym);
             if (sig == null) { kept.put(pos); continue; }
+            int side = pos.optInt("side", 1);
             double entry = pos.optDouble("entry"), qty = pos.optDouble("qty");
             double sl = pos.optDouble("sl"), tp = pos.optDouble("tp");
             double price = sig.price;
-            // trailing ke impas bila profit >= jarak SL awal
+            // trailing ke impas bila profit >= jarak SL awal (dua arah)
             double slDist = Math.abs(entry - pos.optDouble("sl0", sl));
-            if (price - entry >= slDist && sl < entry) {
+            boolean canTrail = side > 0 ? sl < entry : sl > entry;
+            if (side * (price - entry) >= slDist && canTrail) {
                 try { pos.put("sl", entry); } catch (Exception ignored) {}
                 sl = entry;
-                store.addJournal("Trailing " + sym + ": SL digeser ke impas " + Store.usd(entry) + ".");
+                store.addJournal("Trailing " + (side < 0 ? "SHORT " : "LONG ") + sym + ": SL digeser ke impas " + Store.usd(entry) + ".");
                 log.append("Trailing ").append(sym).append(" ke impas. ");
             }
             String reason = null;
-            if (price <= sl) reason = "kena SL";
-            else if (price >= tp) reason = "kena TP";
+            if (side > 0 ? price <= sl : price >= sl) reason = "kena SL";
+            else if (side > 0 ? price >= tp : price <= tp) reason = "kena TP";
             if (reason == null) { kept.put(pos); continue; }
-            double pnlIdr = (price - entry) * qty * kurs;
+            double pnlIdr = side * (price - entry) * qty * kurs;
             cash += pos.optDouble("valueIdr") + pnlIdr;
             realized += pnlIdr;
             store.setCooldown(sym, now + 24L * 3600 * 1000);
-            String msg = "AUTO SELL " + sym + " " + reason + " di " + Store.usd(price)
+            String msg = "AUTO CLOSE " + (side < 0 ? "SHORT " : "LONG ") + sym + " " + reason + " di " + Store.usd(price)
                 + " (masuk " + Store.usd(entry) + "). PnL paper " + (pnlIdr >= 0 ? "+" : "") + Store.rp(pnlIdr) + ". Cooldown 24 jam.";
             store.addJournal(msg); log.append(msg).append(" ");
         }
         positions = kept;
 
-        // 2) Auto-buy yang lolos semua syarat
+        // 2) Buka posisi searah tren yang lolos semua syarat (long/short paper)
         if (store.killSwitch()) {
-            log.append("Kill switch aktif, auto-buy mati. ");
+            log.append("Kill switch aktif, auto long/short mati. ");
         } else {
             Store.RiskPlan plan = store.plan();
             for (Signal s : signals) {
-                if (s.gatesPassed < 9) continue;
+                if (s.gatesPassed < 9 || s.side == 0) continue;
                 if (positions.length() >= plan.maxPositions) {
                     log.append("Posisi sudah ").append(plan.maxPositions).append("/").append(plan.maxPositions)
                        .append(" (batas risk manager ").append(plan.tier.toLowerCase(Locale.US)).append("), stop nambah. ");
@@ -299,25 +432,27 @@ public class Engine {
                 double cashRoom = cash - plan.reserveIdr;
                 if (exposureRoom <= 0) { log.append("Eksposur sudah maks ").append(Store.rp(plan.maxExposureIdr)).append(", nggak nambah posisi. "); break; }
                 if (cashRoom <= 0) { log.append("Cash tinggal cadangan ").append(Store.rp(plan.reserveIdr)).append(", nggak diganggu. "); break; }
-                double slDist = planSlDist(s);
+                double slDist = planSlDist(s, s.side);
                 double slPct = slDist / s.price;
                 double valueIdr = Math.min(plan.sizeFor(slPct)[0], Math.min(exposureRoom, cashRoom));
                 double minTrade = Math.min(10000, plan.modal * 0.05);
                 if (valueIdr < minTrade) { log.append("Ruang posisi/cash kurang buat ").append(s.symbol).append(" (sisa aman ").append(Store.rp(Math.max(0, valueIdr))).append("). "); continue; }
                 double qty = valueIdr / kurs / s.price;
-                double sl = s.price - slDist, tp = s.price + slDist * 2;
+                double sl = s.price - s.side * slDist, tp = s.price + s.side * slDist * 2;
                 try {
                     JSONObject pos = new JSONObject();
-                    pos.put("symbol", s.symbol); pos.put("entry", s.price); pos.put("qty", qty);
+                    pos.put("symbol", s.symbol); pos.put("side", s.side);
+                    pos.put("entry", s.price); pos.put("qty", qty);
                     pos.put("sl", sl); pos.put("sl0", sl); pos.put("tp", tp);
                     pos.put("valueIdr", valueIdr); pos.put("openedAt", now); pos.put("score", s.score);
                     positions.put(pos);
                 } catch (Exception ignored) {}
                 cash -= valueIdr;
-                String msg = "AUTO BUY " + s.symbol + " di " + Store.usd(s.price) + " senilai " + Store.rp(valueIdr)
+                String msg = (s.side > 0 ? "AUTO LONG " : "AUTO SHORT (paper) ") + s.symbol
+                    + " arah " + s.direction + " di " + Store.usd(s.price) + " senilai " + Store.rp(valueIdr)
                     + " (skor " + String.format(Locale.US, "%.0f", s.score) + ", 9/9 syarat). SL " + Store.usd(sl)
-                    + " (-" + String.format(Locale.US, "%.1f", slPct * 100) + "%, risiko maks " + Store.rp(valueIdr * slPct)
-                    + ") • TP " + Store.usd(tp) + " (+" + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +"
+                    + " (" + (s.side > 0 ? "-" : "+") + String.format(Locale.US, "%.1f", slPct * 100) + "%, risiko maks " + Store.rp(valueIdr * slPct)
+                    + ") • TP " + Store.usd(tp) + " (" + (s.side > 0 ? "+" : "-") + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +"
                     + Store.rp(valueIdr * slPct * 2) + "). Risk manager: " + plan.summary() + ".";
                 store.addJournal(msg); log.append(msg).append(" ");
             }
@@ -325,17 +460,22 @@ public class Engine {
         store.savePositions(positions);
         store.putDouble("cash", cash);
         store.putDouble("realized", realized);
-        if (log.length() == 0) log.append("Scan selesai, belum ada yang lolos 9 syarat. Mesin nahan diri, itu bagus.");
+        if (log.length() == 0) log.append("Scan selesai, belum ada arah naik/turun yang lolos 9 syarat. Mesin nahan diri (TUNGGU), itu bagus.");
         return log.toString().trim();
     }
 
-    /** Jarak SL rencana: ATR/support, dibatasi 0,8%-4% harga. */
-    public static double planSlDist(Signal s) {
+    /** Jarak SL rencana: ATR/support (long) atau ATR/resistance (short), dibatasi 0,8%-4% harga. */
+    public static double planSlDist(Signal s) { return planSlDist(s, 1); }
+    public static double planSlDist(Signal s, int side) {
         double slDist = Math.max(s.atr * 1.5, s.price * 0.02);
         slDist = Math.min(slDist, s.price * 0.04);
-        if (s.support > 0 && s.support < s.price) {
+        if (side >= 0 && s.support > 0 && s.support < s.price) {
             double supDist = s.price - s.support * 0.998;
             if (supDist > s.price * 0.008 && supDist < slDist) slDist = supDist;
+        }
+        if (side < 0 && s.resistance > s.price) {
+            double resDist = s.resistance * 1.002 - s.price;
+            if (resDist > s.price * 0.008 && resDist < slDist) slDist = resDist;
         }
         return slDist;
     }
@@ -354,8 +494,11 @@ public class Engine {
         double total = store.cash();
         for (JSONObject pos : Store.toList(store.positions())) {
             Signal s = signals == null ? null : find(signals, pos.optString("symbol"));
-            if (s != null) total += pos.optDouble("qty") * s.price * store.kurs();
-            else total += pos.optDouble("valueIdr");
+            if (s != null) {
+                int side = pos.optInt("side", 1);
+                total += pos.optDouble("valueIdr")
+                    + side * (s.price - pos.optDouble("entry")) * pos.optDouble("qty") * store.kurs();
+            } else total += pos.optDouble("valueIdr");
         }
         return total;
     }

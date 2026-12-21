@@ -4,12 +4,31 @@ Aplikasi Android native buat belajar auto trading crypto (BTC, ETH, SOL, XRP, AD
 **Mode paper**: duit bohongan, harga asli dari API publik Kraken. Nggak ada eksekusi uang asli,
 nggak ada kolom seed phrase/private key/password/API key. Bukan nasihat keuangan.
 
-## Tampilan v1.1.0 (redesign profesional)
-Bottom navigation 5 tab: **Dashboard** (hero portofolio + status mesin + sinyal teratas),
-**Scanner** (kartu 9 aset + sparkline, badge skor, ketuk kartu buat papan 9 syarat centang/silang,
-urut Skor/%24j/Syarat), **Posisi** (bar SL–impas–TP + PnL), **Jurnal** (filter Semua/Buy/Sell/Info),
+## Tampilan (redesign profesional v1.1.0, tab Live v1.3.0)
+Bottom navigation 6 tab: **Dashboard** (hero portofolio + status mesin + sinyal teratas),
+**Live** (candlestick chart + harga live + arah terdeteksi + posisi PnL live, lihat bawah),
+**Scanner** (kartu 9 aset + sparkline + chip arah NAIK/TURUN/SIDEWAYS, badge skor, ketuk kartu
+buat papan 9 syarat centang/silang, urut Skor/%24j/Syarat), **Posisi** (bar SL–impas–TP + PnL +
+tutup manual), **Jurnal** (filter Semua/Long/Short/Close/Info),
 **Pengaturan** (modal/risiko, mesin, update GitHub, kill switch, keamanan).
 Dark theme premium satu aksen emas; hijau/merah hanya buat naik/turun/sinyal.
+
+## Deteksi arah otomatis + Live (v1.3.0)
+- Mesin mendeteksi arah tiap aset dari skor dua arah (-100..+100), EMA9/EMA21, tren
+  1 jam/4 jam/harian, ADX, RSI, volume, divergensi: **lagi naik pasang LONG, lagi turun
+  pasang SHORT (paper), sideways TUNGGU**.
+- Gerbang kualitas 9 syarat berlaku cerminan buat kedua arah. Short: skor ≤-60, EMA turun,
+  TF 1j/4j/harian turun searah, ADX ≥20, RSI 28–55 (sehat buat turun, belum oversold),
+  volume mendukung, tanpa divergensi bullish, ruang turun cukup, stabil 3 putaran
+  (hitungan stabil per arah; arah berbalik = reset).
+- SL/TP/trailing menyesuaikan arah: long TP di atas/SL di bawah, short TP di bawah/SL di atas,
+  TP = 2× jarak SL. Risk manager modal otomatis (v1.2.0) tetap membatasi maks posisi,
+  eksposur, dan cadangan cash buat long+short gabungan. Cooldown 24 jam + kill switch tetap.
+- **SHORT di sini simulasi paper buat belajar, bukan margin/futures asli**, nggak ada likuidasi.
+- Tab **Live**: candlestick chart canvas (pilih 9 aset, timeframe 1j/4j/harian, overlay
+  EMA9 emas + EMA21 biru, garis + label harga terakhir), harga live 9 aset berkedip
+  hijau/merah saat berubah (refresh 15 detik selama tab dibuka), panel arah terdeteksi
+  per aset, dan posisi terbuka dengan PnL live bergerak + tombol tutup manual.
 
 ## Cara install di HP
 1. Unduh `auto-trading-crypto-gold.apk` ke HP (TECNO POVA 6 / Android 8+).
@@ -31,10 +50,10 @@ Ketik modal di Pengaturan, rencana aman langsung dihitung + preview live:
 - Risiko % bisa diisi manual buat override; kosongkan = otomatis aman mengikuti modal.
 - Dashboard + kartu aset Scanner menampilkan ringkasan/rencana posisi dengan angka Rupiah.
 
-## Cara kerja auto buy/sell
-- Scanner menilai 9 syarat: skor ≥60, tren EMA naik, timeframe 1j/4j/harian searah, ADX ≥20,
-  RSI 45–72, volume mendukung, tanpa divergensi bearish, ruang naik cukup, sinyal stabil 3 putaran.
-- Cuma kalau 9/9 lolos mesin auto-buy paper. SL dari ATR/support (maks 4%), TP = 2× jarak SL,
+## Cara kerja auto long/short
+- Scanner menilai arah + 9 syarat per arah (long: skor ≥60, EMA naik, TF searah naik, ADX ≥20,
+  RSI 45–72, volume, tanpa divergensi bearish, ruang naik, stabil 3 putaran; short cerminannya).
+- Cuma kalau 9/9 lolos mesin buka posisi paper searah tren. SL dari ATR/support-resistance (maks 4%), TP = 2× jarak SL,
   ukuran posisi dari risk manager otomatis mengikuti modal (lihat atas), trailing ke impas, cooldown 24 jam, kill switch.
 - Mesin jalan sebagai foreground service + notifikasi, scan tiap 15–240 menit (default 30).
   Android bisa menunda scan demi baterai; matikan optimasi baterai untuk aplikasi ini kalau mau lebih rajin.
@@ -59,7 +78,7 @@ Butuh JDK 17 + Android SDK (platform android-34, build-tools 34.0.0), tanpa Grad
 
 ```bash
 cd ~/workspace/auto-trading-android-src
-bash build.sh
+KS_PASS=<password keystore lokal> bash build.sh
 # hasil: ~/workspace/your_files/auto-trading-android/auto-trading-crypto-gold.apk
 ```
 

@@ -12,6 +12,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -20,6 +22,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,7 +32,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 /**
@@ -53,8 +58,8 @@ public class MainActivity extends Activity {
     static final int AMBER   = Color.rgb(245, 158, 11);
     static final int ON_GOLD = Color.rgb(26, 18, 0);
 
-    static final String[] TABS = {"Dashboard", "Scanner", "Posisi", "Jurnal", "Pengaturan"};
-    static final String[] TAB_ICONS = {"◈", "◎", "▦", "☰", "⚙"};
+    static final String[] TABS = {"Dashboard", "Live", "Scanner", "Posisi", "Jurnal", "Pengaturan"};
+    static final String[] TAB_ICONS = {"◈", "◉", "◎", "▦", "☰", "⚙"};
 
     Store store;
     LinearLayout content, navBar, headerBox;
@@ -62,7 +67,27 @@ public class MainActivity extends Activity {
     int tab = 0;
     String expanded = null;      // simbol aset yang dibuka detailnya
     int sortMode = 0;            // 0 skor, 1 %24j, 2 syarat
-    int journalFilter = 0;       // 0 semua, 1 buy, 2 sell, 3 tunggu/info
+    int journalFilter = 0;       // 0 semua, 1 long, 2 short, 3 close, 4 info
+    // ---- tab Live ----
+    int liveIdx = 0;             // aset terpilih di chart
+    int liveTf = 240;            // timeframe chart: 60/240/1440 menit
+    List<Engine.Candle> liveCandles;
+    Map<String, Double> livePriceMap = new HashMap<>();
+    Map<String, Double> liveChangeMap = new HashMap<>();
+    Map<String, TextView> livePriceViews = new HashMap<>();
+    Map<String, TextView> liveChangeViews = new HashMap<>();
+    TextView liveHeadPrice, liveHeadMeta, liveUpdated;
+    CandleChartView liveChart;
+    LinearLayout livePosBox, liveDirBox;
+    boolean liveFetching = false;
+    final Handler liveHandler = new Handler(Looper.getMainLooper());
+    final Runnable liveLoop = new Runnable() {
+        @Override public void run() {
+            if (tab != 1) return;
+            fetchLive();
+            liveHandler.postDelayed(this, 15000);
+        }
+    };
     boolean scanning = false;
     String lastSummary = "";
     List<Engine.Signal> lastSignals;
@@ -101,6 +126,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); render(); }
+    @Override protected void onPause() { super.onPause(); liveHandler.removeCallbacks(liveLoop); }
 
     // ================= helpers =================
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -238,11 +264,11 @@ public class MainActivity extends Activity {
             item.setPadding(dp(4), dp(6), dp(4), dp(4));
             TextView icon = text(TAB_ICONS[i], 17, MUT, true);
             icon.setGravity(Gravity.CENTER);
-            TextView name = text(TABS[i], 10, MUT, true);
+            TextView name = text(TABS[i], 9, MUT, true);
             name.setGravity(Gravity.CENTER);
             item.addView(icon);
             item.addView(name);
-            item.setOnClickListener(v -> { tab = idx; render(); });
+            item.setOnClickListener(v -> { tab = idx; liveHandler.removeCallbacks(liveLoop); render(); });
             nav.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         return nav;
@@ -272,11 +298,13 @@ public class MainActivity extends Activity {
         updateView = null;
         content.removeAllViews();
         paintNav(); paintHeader();
+        if (tab != 1) liveHandler.removeCallbacks(liveLoop);
         switch (tab) {
             case 0: renderDashboard(); break;
-            case 1: renderScanner(); break;
-            case 2: renderPositions(); break;
-            case 3: renderJournal(); break;
+            case 1: renderLive(); break;
+            case 2: renderScanner(); break;
+            case 3: renderPositions(); break;
+            case 4: renderJournal(); break;
             default: renderSettings(); break;
         }
     }
@@ -329,7 +357,7 @@ public class MainActivity extends Activity {
         String last = store.p.getString("lastScan", "");
         mesin.addView(text(at > 0
             ? "Scan terakhir " + new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date(at)) + "\n" + last
-            : "Belum ada scan. Tekan tombol di bawah buat ambil harga asli Kraken dan nilai 9 syarat auto-buy.",
+            : "Belum ada scan. Tekan tombol di bawah buat ambil harga asli Kraken, deteksi arah naik/turun, dan nilai 9 syarat auto long/short.",
             13, MUT, false));
         content.addView(mesin);
 
@@ -351,13 +379,13 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("Sinyal teratas"));
         if (lastSignals == null || lastSignals.isEmpty()) {
             content.addView(emptyState("◎", "Belum ada data pasar",
-                "Scan dulu bre. Mesin nilai BTC, ETH, SOL, XRP, ADA, LINK, AVAX, DOGE, dan emas pakai harga asli Kraken, terus cuma auto-buy kalau 9/9 syarat lolos."));
+                "Scan dulu bre. Mesin nilai BTC, ETH, SOL, XRP, ADA, LINK, AVAX, DOGE, dan emas pakai harga asli Kraken: lagi naik pasang LONG, lagi turun pasang SHORT (paper), sideways TUNGGU. Cuma jalan kalau 9/9 syarat arahnya lolos."));
         } else {
             int n = Math.min(3, lastSignals.size());
             for (int i = 0; i < n; i++) content.addView(assetCard(lastSignals.get(i), true));
-            content.addView(ghostBtn("Lihat semua 9 aset di Scanner →", GOLD, v -> { tab = 1; render(); }));
+            content.addView(ghostBtn("Lihat semua 9 aset di Scanner →", GOLD, v -> { tab = 2; render(); }));
         }
-        content.addView(text("Mode paper: duit bohongan, data harga asli. Bukan nasihat keuangan, nggak ada eksekusi uang asli.",
+        content.addView(text("Mode paper: duit bohongan, data harga asli. SHORT di sini simulasi belajar, bukan margin asli. Bukan nasihat keuangan, nggak ada eksekusi uang asli.",
             11, FAINT, false));
     }
     LinearLayout statBox(String k, String v) {
@@ -454,10 +482,239 @@ public class MainActivity extends Activity {
         catch (Exception ex) { return 0; }
     }
 
+    // ================= Live =================
+    void renderLive() {
+        livePriceViews.clear(); liveChangeViews.clear();
+        content.addView(sectionTitle("Live trading + chart"));
+        content.addView(text("Harga asli Kraken, refresh tiap 15 detik selama tab ini dibuka. Arah terdeteksi otomatis: naik LONG, turun SHORT (paper), sideways TUNGGU.",
+            13, MUT, false));
+        content.addView(spacer(10));
+
+        // pemilih aset
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = row();
+        for (int i = 0; i < Engine.SYMBOLS.length; i++) {
+            final int idx = i;
+            TextView c = chip(Engine.SYMBOLS[i], liveIdx == i ? ON_GOLD : MUT, liveIdx == i ? GOLD : SURFACE2);
+            c.setPadding(dp(14), dp(7), dp(14), dp(7));
+            LinearLayout.LayoutParams cp = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(0, 0, dp(8), 0);
+            c.setLayoutParams(cp);
+            c.setOnClickListener(v -> { liveIdx = idx; liveCandles = null; render(); });
+            chips.addView(c);
+        }
+        hs.addView(chips);
+        content.addView(hs);
+        content.addView(spacer(10));
+
+        // kartu chart
+        LinearLayout chartCard = cardBox();
+        LinearLayout head = row();
+        LinearLayout headL = new LinearLayout(this);
+        headL.setOrientation(LinearLayout.VERTICAL);
+        headL.addView(text(Engine.SYMBOLS[liveIdx] + " · " + Engine.NAMES[liveIdx], 16, TXT, true));
+        liveHeadMeta = text("Memuat chart…", 12, MUT, false);
+        headL.addView(liveHeadMeta);
+        head.addView(headL, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        liveHeadPrice = text("—", 18, TXT, true);
+        head.addView(liveHeadPrice);
+        chartCard.addView(head);
+        chartCard.addView(spacer(8));
+        LinearLayout tfRow = row();
+        int[] tfs = {60, 240, 1440};
+        String[] tfNames = {"1 jam", "4 jam", "Harian"};
+        for (int i = 0; i < tfs.length; i++) {
+            final int tf = tfs[i];
+            TextView c = chip(tfNames[i], liveTf == tf ? ON_GOLD : MUT, liveTf == tf ? GOLD : SURFACE2);
+            c.setPadding(dp(14), dp(6), dp(14), dp(6));
+            LinearLayout.LayoutParams cp = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(0, 0, dp(8), 0);
+            c.setLayoutParams(cp);
+            c.setOnClickListener(v -> { liveTf = tf; liveCandles = null; render(); });
+            tfRow.addView(c);
+        }
+        View tfSp = new View(this); tfRow.addView(tfSp, new LinearLayout.LayoutParams(0, 1, 1f));
+        tfRow.addView(text("EMA9 emas · EMA21 biru", 11, FAINT, false));
+        chartCard.addView(tfRow);
+        chartCard.addView(spacer(8));
+        liveChart = new CandleChartView(this);
+        liveChart.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)));
+        if (liveCandles != null) liveChart.setData(liveCandles);
+        chartCard.addView(liveChart);
+        liveUpdated = text("", 11, FAINT, false);
+        liveUpdated.setPadding(0, dp(8), 0, 0);
+        chartCard.addView(liveUpdated);
+        content.addView(chartCard);
+
+        // harga live 9 aset
+        content.addView(sectionTitle("Harga live 9 aset"));
+        LinearLayout prices = cardBox();
+        for (int i = 0; i < Engine.SYMBOLS.length; i++) {
+            final int idx = i;
+            String sym = Engine.SYMBOLS[i];
+            LinearLayout r = row();
+            r.setPadding(0, dp(7), 0, dp(7));
+            r.addView(text(sym, 14, TXT, true));
+            TextView nm = text("  " + Engine.NAMES[i], 12, MUT, false);
+            r.addView(nm);
+            View sp = new View(this); r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+            TextView pv = text(livePriceMap.containsKey(sym) ? Store.usd(livePriceMap.get(sym)) : "—", 14, TXT, true);
+            livePriceViews.put(sym, pv);
+            r.addView(pv);
+            Double ch = liveChangeMap.get(sym);
+            TextView cv = text(ch == null ? "" : String.format(Locale.US, "  %s %+.2f%%", ch >= 0 ? "▲" : "▼", ch),
+                12, ch != null && ch < 0 ? RED : GREEN, true);
+            liveChangeViews.put(sym, cv);
+            r.addView(cv);
+            r.setOnClickListener(v -> { liveIdx = idx; liveCandles = null; render(); });
+            prices.addView(r);
+            if (i < Engine.SYMBOLS.length - 1) {
+                View line = new View(this);
+                line.setBackgroundColor(alpha(BORDER, 140));
+                line.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+                prices.addView(line);
+            }
+        }
+        content.addView(prices);
+
+        // arah terdeteksi
+        content.addView(sectionTitle("Arah terdeteksi otomatis"));
+        liveDirBox = new LinearLayout(this);
+        liveDirBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(liveDirBox);
+        fillDirectionBox();
+
+        // posisi live
+        content.addView(sectionTitle("Posisi terbuka (PnL live)"));
+        livePosBox = new LinearLayout(this);
+        livePosBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(livePosBox);
+        fillLivePositions();
+        content.addView(text("SHORT di sini simulasi paper buat belajar membaca tren turun, bukan margin asli. Mesin tetap dibatasi risk manager modal + 9 syarat per arah.",
+            11, FAINT, false));
+
+        liveHandler.removeCallbacks(liveLoop);
+        liveHandler.post(liveLoop);
+        if (lastSignals == null && !scanning) scanNow();
+    }
+
+    void fillDirectionBox() {
+        if (liveDirBox == null) return;
+        liveDirBox.removeAllViews();
+        if (lastSignals == null || lastSignals.isEmpty()) {
+            liveDirBox.addView(emptyState("◎", "Arah belum terdeteksi",
+                scanning ? "Lagi scan harga asli…" : "Scan dulu bre, arah 9 aset langsung kebaca di sini."));
+            if (!scanning) {
+                Button b = primaryBtn("◎  Scan arah sekarang", v -> scanNow());
+                liveDirBox.addView(b);
+            }
+            return;
+        }
+        LinearLayout card = cardBox();
+        for (Engine.Signal sig : lastSignals) {
+            LinearLayout r = row();
+            r.setPadding(0, dp(6), 0, dp(6));
+            r.addView(text(sig.symbol, 14, TXT, true));
+            View sp = new View(this); r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+            r.addView(text(String.format(Locale.US, "skor %.0f · %d/9", sig.score, sig.gatesPassed), 12, MUT, false));
+            int dc = sig.side > 0 ? GREEN : sig.side < 0 ? RED : AMBER;
+            TextView dcChip = chip(sig.side > 0 ? "▲ NAIK · LONG" : sig.side < 0 ? "▼ TURUN · SHORT" : "◆ SIDEWAYS",
+                dc, alpha(dc, 30));
+            LinearLayout.LayoutParams dcp = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dcp.setMargins(dp(10), 0, 0, 0);
+            dcChip.setLayoutParams(dcp);
+            r.addView(dcChip);
+            final int idx = java.util.Arrays.asList(Engine.SYMBOLS).indexOf(sig.symbol);
+            r.setOnClickListener(v -> { if (idx >= 0) { liveIdx = idx; liveCandles = null; render(); } });
+            card.addView(r);
+        }
+        liveDirBox.addView(card);
+    }
+
+    void fillLivePositions() {
+        if (livePosBox == null) return;
+        livePosBox.removeAllViews();
+        List<JSONObject> positions = Store.toList(store.positions());
+        if (positions.isEmpty()) {
+            livePosBox.addView(emptyState("▦", "Belum ada posisi live",
+                "Kalau ada tren naik/turun yang lolos 9/9 syarat, mesin buka posisi paper searah tren dan PnL-nya bergerak di sini."));
+            return;
+        }
+        for (JSONObject pos : positions) livePosBox.addView(positionCard(pos, true));
+    }
+
+    /** Ambil harga live + candle chart terpilih. Dipanggil berkala selama tab Live terbuka. */
+    void fetchLive() {
+        if (liveFetching) return;
+        liveFetching = true;
+        final int idx = liveIdx, tf = liveTf;
+        new Thread(() -> {
+            List<Engine.LivePrice> prices = null;
+            List<Engine.Candle> candles = null;
+            String err = null;
+            try { prices = Engine.livePrices(); } catch (Exception e) { err = e.getMessage(); }
+            try { candles = Engine.candles(idx, tf); } catch (Exception e) { if (err == null) err = e.getMessage(); }
+            final List<Engine.LivePrice> fPrices = prices;
+            final List<Engine.Candle> fCandles = candles;
+            final String fErr = err;
+            runOnUiThread(() -> {
+                liveFetching = false;
+                if (tab != 1) return;
+                if (fPrices != null) {
+                    for (Engine.LivePrice lp : fPrices) {
+                        Double prev = livePriceMap.get(lp.symbol);
+                        livePriceMap.put(lp.symbol, lp.price);
+                        liveChangeMap.put(lp.symbol, lp.change24);
+                        TextView pv = livePriceViews.get(lp.symbol);
+                        if (pv != null) {
+                            pv.setText(Store.usd(lp.price));
+                            if (prev != null && lp.price != prev) {
+                                pv.setTextColor(lp.price > prev ? GREEN : RED);
+                                pv.postDelayed(() -> pv.setTextColor(TXT), 1400);
+                            }
+                        }
+                        TextView cv = liveChangeViews.get(lp.symbol);
+                        if (cv != null) {
+                            cv.setText(String.format(Locale.US, "  %s %+.2f%%", lp.change24 >= 0 ? "▲" : "▼", lp.change24));
+                            cv.setTextColor(lp.change24 >= 0 ? GREEN : RED);
+                        }
+                        if (lp.symbol.equals(Engine.SYMBOLS[liveIdx]) && liveHeadPrice != null) {
+                            Double prevHead = prev;
+                            liveHeadPrice.setText(Store.usd(lp.price));
+                            if (prevHead != null && lp.price != prevHead) {
+                                liveHeadPrice.setTextColor(lp.price > prevHead ? GREEN : RED);
+                                liveHeadPrice.postDelayed(() -> liveHeadPrice.setTextColor(TXT), 1400);
+                            }
+                        }
+                    }
+                }
+                if (fCandles != null && idx == liveIdx && tf == liveTf) {
+                    liveCandles = fCandles;
+                    if (liveChart != null) liveChart.setData(fCandles);
+                    if (liveHeadMeta != null && !fCandles.isEmpty()) {
+                        Engine.Candle last = fCandles.get(fCandles.size() - 1);
+                        liveHeadMeta.setText((liveTf == 60 ? "1 jam" : liveTf == 240 ? "4 jam" : "Harian")
+                            + " · O " + Store.usd(last.o) + " H " + Store.usd(last.h)
+                            + " L " + Store.usd(last.l) + " C " + Store.usd(last.c));
+                    }
+                }
+                if (liveUpdated != null) {
+                    liveUpdated.setText(fErr != null && fPrices == null
+                        ? "Gagal ambil data live: " + fErr + " (coba lagi otomatis 15 detik)"
+                        : "Terakhir update " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date())
+                            + " WIB · sumber Kraken · refresh 15 detik");
+                }
+                fillLivePositions();
+                paintHeader();
+            });
+        }).start();
+    }
+
     // ================= Scanner =================
     void renderScanner() {
         content.addView(sectionTitle("Scanner sinyal"));
-        content.addView(text("Auto-buy paper cuma kalau 9/9 syarat lolos sekaligus. Ketuk kartu buat bedah syaratnya.",
+        content.addView(text("Arah terdeteksi otomatis: NAIK = pasang LONG, TURUN = pasang SHORT (paper), SIDEWAYS = TUNGGU. Mesin cuma jalan kalau 9/9 syarat arahnya lolos. Ketuk kartu buat bedah.",
             13, MUT, false));
         content.addView(spacer(10));
         LinearLayout chips = row();
@@ -486,7 +743,7 @@ public class MainActivity extends Activity {
         List<Engine.Signal> sorted = new ArrayList<>(lastSignals);
         if (sortMode == 1) Collections.sort(sorted, (a, b) -> Double.compare(b.change24, a.change24));
         else if (sortMode == 2) Collections.sort(sorted, (a, b) -> b.gatesPassed - a.gatesPassed);
-        else Collections.sort(sorted, (a, b) -> Double.compare(b.score, a.score));
+        else Collections.sort(sorted, (a, b) -> Double.compare(Math.abs(b.score), Math.abs(a.score)));
         for (Engine.Signal s : sorted) content.addView(assetCard(s, false));
         Button b = primaryBtn(scanning ? "Lagi scan…" : "◎  Scan ulang + jalankan auto paper", v -> scanNow());
         b.setEnabled(!scanning);
@@ -512,8 +769,11 @@ public class MainActivity extends Activity {
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout nameRow = row();
         nameRow.addView(text(s.symbol, 16, TXT, true));
-        TextView nm = text("  " + s.name, 12, MUT, false);
+        TextView nm = text("  " + s.name + "  ", 12, MUT, false);
         nameRow.addView(nm);
+        int dc = s.side > 0 ? GREEN : s.side < 0 ? RED : AMBER;
+        nameRow.addView(chip(s.side > 0 ? "▲ NAIK · LONG" : s.side < 0 ? "▼ TURUN · SHORT" : "◆ SIDEWAYS",
+            dc, alpha(dc, 30)));
         mid.addView(nameRow);
         mid.addView(text(Store.usd(s.price), 15, TXT, true));
         top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -543,7 +803,7 @@ public class MainActivity extends Activity {
         // verdict + progress syarat
         card.addView(spacer(10));
         LinearLayout vRow = row();
-        int vc = s.gatesPassed == 9 ? GREEN : s.score >= 25 ? AMBER : MUT;
+        int vc = s.gatesPassed == 9 ? GREEN : s.side != 0 ? AMBER : MUT;
         vRow.addView(chip(s.verdict, vc, alpha(vc, 30)));
         View sp = new View(this); vRow.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         vRow.addView(text(s.gatesPassed + "/9 syarat", 12, MUT, true));
@@ -570,7 +830,7 @@ public class MainActivity extends Activity {
             grid2.addView(metric("Resistance", Store.usd(s.resistance)), weight1());
             card.addView(grid2);
             card.addView(divider());
-            card.addView(label("Papan 9 syarat auto-buy"));
+            card.addView(label("Papan 9 syarat " + (s.side < 0 || (s.side == 0 && s.score < 0) ? "SHORT (pasang turun, paper)" : "LONG (pasang naik)")));
             card.addView(spacer(6));
             for (int i = 0; i < 9; i++) {
                 LinearLayout g = row();
@@ -587,15 +847,16 @@ public class MainActivity extends Activity {
             }
             card.addView(divider());
             Store.RiskPlan plan = store.plan();
-            double slDist = Engine.planSlDist(s);
+            int planSide = s.side != 0 ? s.side : (s.score < 0 ? -1 : 1);
+            double slDist = Engine.planSlDist(s, planSide);
             double slPct = s.price > 0 ? slDist / s.price : 0;
             double[] sz = plan.sizeFor(slPct);
-            card.addView(label("Rencana posisi kalau lolos (modal " + Store.rp(plan.modal) + ")"));
+            card.addView(label("Rencana " + (planSide > 0 ? "LONG" : "SHORT paper") + " kalau lolos (modal " + Store.rp(plan.modal) + ")"));
             card.addView(spacer(6));
-            card.addView(text("Pasang " + Store.rp(sz[0]) + " · SL " + Store.usd(s.price - slDist)
-                + " (-" + String.format(Locale.US, "%.1f", slPct * 100) + "%, rugi maks " + Store.rp(sz[1]) + ")"
-                + " · TP " + Store.usd(s.price + slDist * 2)
-                + " (+" + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +" + Store.rp(sz[2]) + ")",
+            card.addView(text("Pasang " + Store.rp(sz[0]) + " · SL " + Store.usd(s.price - planSide * slDist)
+                + " (" + (planSide > 0 ? "-" : "+") + String.format(Locale.US, "%.1f", slPct * 100) + "%, rugi maks " + Store.rp(sz[1]) + ")"
+                + " · TP " + Store.usd(s.price + planSide * slDist * 2)
+                + " (" + (planSide > 0 ? "+" : "-") + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +" + Store.rp(sz[2]) + ")",
                 13, TXT, false));
             if (s.gatesPassed < 9) {
                 card.addView(spacer(8));
@@ -631,53 +892,81 @@ public class MainActivity extends Activity {
         List<JSONObject> positions = Store.toList(store.positions());
         if (positions.isEmpty()) {
             content.addView(emptyState("▦", "Belum ada posisi",
-                "Mesin cuma buka posisi kalau ada aset yang lolos 9/9 syarat. Pasar lagi nggak bagus? Nahan diri juga keputusan yang bener."));
+                "Mesin cuma buka posisi searah tren kalau ada aset yang lolos 9/9 syarat: naik LONG, turun SHORT (paper). Sideways? Nahan diri juga keputusan yang bener."));
         }
-        for (JSONObject p : positions) {
-            String sym = p.optString("symbol");
-            double entry = p.optDouble("entry"), sl = p.optDouble("sl"), tp = p.optDouble("tp");
-            double valueIdr = p.optDouble("valueIdr"), qty = p.optDouble("qty");
-            Engine.Signal sig = lastSignals == null ? null : Engine.find(lastSignals, sym);
-            double price = sig != null ? sig.price : entry;
-            double pnlIdr = (price - entry) * qty * store.kurs();
-            double pnlPct = entry > 0 ? (price / entry - 1) * 100 : 0;
-
-            LinearLayout card = cardBox();
-            LinearLayout top = row();
-            top.addView(text(sym, 17, TXT, true));
-            View sp = new View(this); top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-            int pc = pnlIdr >= 0 ? GREEN : RED;
-            top.addView(chip((pnlIdr >= 0 ? "+" : "") + Store.rp(pnlIdr)
-                + String.format(Locale.US, " (%+.2f%%)", pnlPct), pc, alpha(pc, 30)));
-            card.addView(top);
-            card.addView(text("Masuk " + Store.usd(entry) + " · sekarang " + Store.usd(price)
-                + " · nilai " + Store.rp(valueIdr)
-                + (p.has("score") ? " · skor masuk " + String.format(Locale.US, "%.0f", p.optDouble("score")) : ""),
-                13, MUT, false));
-            card.addView(spacer(12));
-            PositionBarView bar = new PositionBarView(this);
-            bar.setLevels(sl, entry, tp, price);
-            bar.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
-            card.addView(bar);
-            LinearLayout lv = row();
-            TextView slT = text("SL " + Store.usd(sl), 12, RED, true);
-            TextView tpT = text("TP " + Store.usd(tp), 12, GREEN, true);
-            lv.addView(slT);
-            View sp2 = new View(this); lv.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
-            lv.addView(text("Impas " + Store.usd(entry), 12, MUT, false));
-            View sp3 = new View(this); lv.addView(sp3, new LinearLayout.LayoutParams(0, 1, 1f));
-            lv.addView(tpT);
-            card.addView(lv);
-            if (sl >= entry) {
-                card.addView(spacer(6));
-                card.addView(chip("SL sudah trailing ke impas — posisi ini nggak bisa rugi lagi", GREEN, alpha(GREEN, 26)));
-            }
-            content.addView(card);
-        }
+        for (JSONObject pos : positions) content.addView(positionCard(pos, true));
         content.addView(spacer(4));
         content.addView(ghostBtn("Reset paper (modal balik utuh)", RED, v -> {
             store.resetPaper(); toast("Paper direset bre."); render();
         }));
+    }
+
+    /** Kartu posisi long/short. Harga: live bila ada, else sinyal terakhir, else harga masuk. */
+    LinearLayout positionCard(JSONObject pos, boolean showClose) {
+        String sym = pos.optString("symbol");
+        int side = pos.optInt("side", 1);
+        double entry = pos.optDouble("entry"), sl = pos.optDouble("sl"), tp = pos.optDouble("tp");
+        double valueIdr = pos.optDouble("valueIdr"), qty = pos.optDouble("qty");
+        Double live = livePriceMap.get(sym);
+        Engine.Signal sig = lastSignals == null ? null : Engine.find(lastSignals, sym);
+        double price = live != null ? live : sig != null ? sig.price : entry;
+        double pnlIdr = side * (price - entry) * qty * store.kurs();
+        double pnlPct = entry > 0 ? side * (price / entry - 1) * 100 : 0;
+
+        LinearLayout card = cardBox();
+        LinearLayout top = row();
+        top.addView(text(sym, 17, TXT, true));
+        TextView sideChip = chip(side > 0 ? "▲ LONG" : "▼ SHORT · PAPER",
+            side > 0 ? GREEN : RED, alpha(side > 0 ? GREEN : RED, 30));
+        LinearLayout.LayoutParams scp = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scp.setMargins(dp(8), 0, 0, 0);
+        sideChip.setLayoutParams(scp);
+        top.addView(sideChip);
+        View sp = new View(this); top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        int pc = pnlIdr >= 0 ? GREEN : RED;
+        top.addView(chip((pnlIdr >= 0 ? "+" : "") + Store.rp(pnlIdr)
+            + String.format(Locale.US, " (%+.2f%%)", pnlPct), pc, alpha(pc, 30)));
+        card.addView(top);
+        card.addView(text("Masuk " + Store.usd(entry) + " · sekarang " + Store.usd(price)
+            + (live != null ? " (live)" : "")
+            + " · nilai " + Store.rp(valueIdr)
+            + (pos.has("score") ? " · skor masuk " + String.format(Locale.US, "%.0f", pos.optDouble("score")) : ""),
+            13, MUT, false));
+        card.addView(spacer(12));
+        PositionBarView bar = new PositionBarView(this);
+        bar.setLevels(sl, entry, tp, price);
+        bar.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+        card.addView(bar);
+        LinearLayout lv = row();
+        TextView leftT = text(side > 0 ? "SL " + Store.usd(sl) : "TP " + Store.usd(tp), 12, side > 0 ? RED : GREEN, true);
+        TextView rightT = text(side > 0 ? "TP " + Store.usd(tp) : "SL " + Store.usd(sl), 12, side > 0 ? GREEN : RED, true);
+        lv.addView(leftT);
+        View sp2 = new View(this); lv.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
+        lv.addView(text("Impas " + Store.usd(entry), 12, MUT, false));
+        View sp3 = new View(this); lv.addView(sp3, new LinearLayout.LayoutParams(0, 1, 1f));
+        lv.addView(rightT);
+        card.addView(lv);
+        boolean trailed = side > 0 ? sl >= entry : sl <= entry;
+        if (trailed) {
+            card.addView(spacer(6));
+            card.addView(chip("SL sudah trailing ke impas — posisi ini nggak bisa rugi lagi", GREEN, alpha(GREEN, 26)));
+        }
+        if (showClose) {
+            card.addView(spacer(10));
+            Button close = ghostBtn("Tutup posisi sekarang (paper)", RED, v -> closeManual(sym));
+            close.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            card.addView(close);
+        }
+        return card;
+    }
+
+    void closeManual(String sym) {
+        Double live = livePriceMap.get(sym);
+        Engine.Signal sig = lastSignals == null ? null : Engine.find(lastSignals, sym);
+        double price = live != null ? live : sig != null ? sig.price : 0;
+        if (price <= 0) { toast("Harga live belum ada bre, scan / buka tab Live dulu."); return; }
+        toast(Engine.closePosition(this, sym, price));
+        render();
     }
 
     // ================= Jurnal =================
@@ -687,7 +976,7 @@ public class MainActivity extends Activity {
             13, MUT, false));
         content.addView(spacer(10));
         LinearLayout chips = row();
-        String[] modes = {"Semua", "Buy", "Sell", "Info"};
+        String[] modes = {"Semua", "Long", "Short", "Close", "Info"};
         for (int i = 0; i < modes.length; i++) {
             final int m = i;
             TextView c = chip(modes[i], journalFilter == i ? ON_GOLD : MUT, journalFilter == i ? GOLD : SURFACE2);
@@ -705,13 +994,15 @@ public class MainActivity extends Activity {
         int shown = 0;
         for (JSONObject o : entries) {
             String t = o.optString("text");
-            int kind = t.contains("AUTO BUY") ? 1 : t.contains("AUTO SELL") ? 2 : 3;
+            int kind = t.contains("AUTO LONG") || t.contains("AUTO BUY") ? 1
+                : t.contains("AUTO SHORT") ? 2
+                : t.contains("AUTO CLOSE") || t.contains("AUTO SELL") || t.contains("TUTUP MANUAL") ? 3 : 4;
             if (journalFilter != 0 && journalFilter != kind) continue;
             if (++shown > 40) break;
             LinearLayout card = cardBox();
             LinearLayout top = row();
-            String tag = kind == 1 ? "BUY" : kind == 2 ? "SELL" : "INFO";
-            int tc = kind == 1 ? GREEN : kind == 2 ? RED : MUT;
+            String tag = kind == 1 ? "LONG" : kind == 2 ? "SHORT" : kind == 3 ? "CLOSE" : "INFO";
+            int tc = kind == 1 ? GREEN : kind == 2 ? RED : kind == 3 ? AMBER : MUT;
             top.addView(chip(tag, tc, alpha(tc, 30)));
             View sp = new View(this); top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
             top.addView(text(new SimpleDateFormat("dd MMM · HH:mm", Locale.US).format(new Date(o.optLong("t"))),
@@ -818,11 +1109,11 @@ public class MainActivity extends Activity {
         danger.setLayoutParams(lpM(0, 12));
         danger.addView(label("Zona bahaya"));
         danger.addView(text(store.killSwitch()
-            ? "Kill switch AKTIF: auto-buy mati total. Posisi terbuka tetap dijaga SL/TP-nya."
-            : "Kill switch mematikan auto-buy seketika. Posisi terbuka tetap dijaga SL/TP-nya.",
+            ? "Kill switch AKTIF: auto long/short mati total. Posisi terbuka tetap dijaga SL/TP-nya."
+            : "Kill switch mematikan auto long/short seketika. Posisi terbuka tetap dijaga SL/TP-nya.",
             13, MUT, false));
         danger.addView(spacer(12));
-        Button kill = ghostBtn(store.killSwitch() ? "Matikan kill switch (auto-buy boleh lagi)" : "⛔ Nyalakan kill switch",
+        Button kill = ghostBtn(store.killSwitch() ? "Matikan kill switch (auto long/short boleh lagi)" : "⛔ Nyalakan kill switch",
             store.killSwitch() ? GREEN : RED, v -> toggleKill());
         kill.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         danger.addView(kill);
@@ -831,7 +1122,7 @@ public class MainActivity extends Activity {
         LinearLayout sec = cardBox();
         sec.addView(label("Keamanan"));
         sec.addView(text("• Nggak ada kolom seed phrase / private key / password / API key di sini, dan jangan pernah masukin itu ke aplikasi/chat mana pun.\n"
-            + "• Auto buy/sell cuma paper. Akun asli nanti jalurnya API exchange trade-only (withdraw mati) lewat penyimpanan aman terpisah, setelah hasil paper konsisten dan kamu setuju.\n"
+            + "• Auto long/short cuma paper; SHORT di sini simulasi belajar, bukan margin/futures asli dan nggak bisa likuidasi. Akun asli nanti jalurnya API exchange trade-only (withdraw mati) lewat penyimpanan aman terpisah, setelah hasil paper konsisten dan kamu setuju.\n"
             + "• Hasil paper bukan jaminan hasil uang asli. Bukan nasihat keuangan.",
             13, MUT, false));
         content.addView(sec);
@@ -841,8 +1132,8 @@ public class MainActivity extends Activity {
     void toggleKill() {
         boolean k = !store.killSwitch();
         store.p.edit().putBoolean("killSwitch", k).apply();
-        store.addJournal(k ? "Kill switch dinyalakan: auto-buy mati." : "Kill switch dimatikan: auto-buy boleh jalan lagi.");
-        toast(k ? "Kill switch aktif. Auto-buy mati." : "Kill switch mati. Auto-buy boleh lagi.");
+        store.addJournal(k ? "Kill switch dinyalakan: auto long/short mati." : "Kill switch dimatikan: auto long/short boleh jalan lagi.");
+        toast(k ? "Kill switch aktif. Auto long/short mati." : "Kill switch mati. Auto long/short boleh lagi.");
         render();
     }
 
@@ -944,6 +1235,84 @@ public class MainActivity extends Activity {
     }
 
     // ================= custom views =================
+    /** Live chart candlestick canvas: candle hijau/merah, EMA9/EMA21, garis harga terakhir. */
+    public static class CandleChartView extends View {
+        List<Engine.Candle> data;
+        public CandleChartView(Context c) { super(c); }
+        public void setData(List<Engine.Candle> d) { data = d; invalidate(); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(SURFACE2);
+            canvas.drawRoundRect(0, 0, w, h, 18f, 18f, p);
+            if (data == null || data.size() < 5) {
+                p.setColor(MUT); p.setTextSize(34f); p.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("Memuat candle…", w / 2, h / 2, p);
+                return;
+            }
+            int n = Math.min(64, data.size());
+            List<Engine.Candle> cs = data.subList(data.size() - n, data.size());
+            double[] ema9 = Engine.emaSeries(data, 9);
+            double[] ema21 = Engine.emaSeries(data, 21);
+            double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+            for (Engine.Candle c : cs) { min = Math.min(min, c.l); max = Math.max(max, c.h); }
+            double padV = (max - min) * 0.08 + 1e-9;
+            min -= padV; max += padV;
+            float left = 14f, right = w - 14f, top = 16f, bottom = h - 16f;
+            // grid + label min/max
+            p.setTextSize(26f);
+            for (int i = 0; i <= 3; i++) {
+                float y = top + (bottom - top) * i / 3f;
+                p.setColor(alpha(BORDER, 150)); p.setStrokeWidth(1.4f);
+                canvas.drawLine(left, y, right, y, p);
+                double val = max - (max - min) * i / 3.0;
+                p.setColor(FAINT); p.setTextAlign(Paint.Align.LEFT);
+                canvas.drawText(Store.usd(val), left + 4f, y - 6f, p);
+            }
+            float slot = (right - left) / n;
+            float bodyW = Math.max(3f, slot * 0.62f);
+            final double fMin = min, fMax = max;
+            java.util.function.DoubleFunction<Float> yFor =
+                v -> (float) (top + (bottom - top) * (fMax - v) / (fMax - fMin));
+            for (int i = 0; i < n; i++) {
+                Engine.Candle c = cs.get(i);
+                float cx = left + slot * i + slot / 2f;
+                int col = c.c >= c.o ? GREEN : RED;
+                p.setColor(col); p.setStrokeWidth(2.2f);
+                canvas.drawLine(cx, yFor.apply(c.h), cx, yFor.apply(c.l), p);
+                float yO = yFor.apply(c.o), yC = yFor.apply(c.c);
+                canvas.drawRoundRect(cx - bodyW / 2, Math.min(yO, yC), cx + bodyW / 2,
+                    Math.max(yO, yC) + 2f, 2f, 2f, p);
+            }
+            // EMA overlay
+            drawEma(canvas, ema9, data.size() - n, n, left, slot, yFor, GOLD);
+            drawEma(canvas, ema21, data.size() - n, n, left, slot, yFor, Color.rgb(96, 165, 250));
+            // garis harga terakhir
+            double last = cs.get(n - 1).c;
+            float yLast = yFor.apply(last);
+            p.setColor(alpha(TXT, 170)); p.setStrokeWidth(1.8f);
+            for (float x = left; x < right; x += 18f) canvas.drawLine(x, yLast, Math.min(right, x + 10f), yLast, p);
+            p.setColor(TXT); p.setTextSize(28f); p.setTextAlign(Paint.Align.RIGHT);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            canvas.drawText(Store.usd(last), right - 4f, Math.max(30f, yLast - 8f), p);
+        }
+        void drawEma(Canvas canvas, double[] ema, int offset, int n, float left, float slot,
+                     java.util.function.DoubleFunction<Float> yFor, int color) {
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(color); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.6f);
+            p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+            Path path = new Path();
+            for (int i = 0; i < n; i++) {
+                float x = left + slot * i + slot / 2f;
+                float y = yFor.apply(ema[offset + i]);
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            canvas.drawPath(path, p);
+        }
+    }
+
+
     public static class SparklineView extends View {
         double[] data = new double[0];
         int color = GREEN;
@@ -1005,7 +1374,8 @@ public class MainActivity extends Activity {
             this.sl = sl; this.entry = entry; this.tp = tp; this.price = price; invalidate();
         }
         float xFor(double v, float w) {
-            double lo = Math.min(sl, Math.min(entry, price)), hi = Math.max(tp, price);
+            double lo = Math.min(Math.min(sl, tp), Math.min(entry, price));
+            double hi = Math.max(Math.max(sl, tp), Math.max(entry, price));
             double range = Math.max(1e-9, hi - lo);
             return (float) (6 + (w - 12) * (v - lo) / range);
         }
@@ -1015,9 +1385,11 @@ public class MainActivity extends Activity {
             float cy = h / 2f, barH = 7f;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setColor(alpha(RED, 120));
-            canvas.drawRoundRect(xFor(sl, w), cy - barH / 2, xFor(entry, w), cy + barH / 2, barH / 2, barH / 2, p);
+            canvas.drawRoundRect(Math.min(xFor(sl, w), xFor(entry, w)), cy - barH / 2,
+                Math.max(xFor(sl, w), xFor(entry, w)), cy + barH / 2, barH / 2, barH / 2, p);
             p.setColor(alpha(GREEN, 120));
-            canvas.drawRoundRect(xFor(entry, w), cy - barH / 2, xFor(tp, w), cy + barH / 2, barH / 2, barH / 2, p);
+            canvas.drawRoundRect(Math.min(xFor(entry, w), xFor(tp, w)), cy - barH / 2,
+                Math.max(xFor(entry, w), xFor(tp, w)), cy + barH / 2, barH / 2, barH / 2, p);
             p.setColor(MUT);
             canvas.drawCircle(xFor(entry, w), cy, 3.5f, p);
             p.setColor(TXT);
