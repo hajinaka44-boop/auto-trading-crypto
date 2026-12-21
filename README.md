@@ -27,11 +27,12 @@ Dark theme premium satu aksen emas; hijau/merah hanya buat naik/turun/sinyal.
   Android bisa menunda scan demi baterai; matikan optimasi baterai untuk aplikasi ini kalau mau lebih rajin.
 
 ## Update dari GitHub (auto-update, v1.0.1+, tampilan baru v1.1.0)
-Repo update bawaan: **hajinaka44-boop/auto-trading-crypto** (sudah terpasang sebagai default,
-tidak perlu isi manual). Aplikasi membaca `version.json` di branch `main`
+Repo update **hardcoded di kode** (hajinaka44-boop/auto-trading-crypto) dan sejak v1.1.2
+**tidak tampil/tidak bisa diedit dari Pengaturan** — di aplikasi cuma ada versi terpasang +
+tombol Cek update. Aplikasi membaca `version.json` di branch `main`
 (raw.githubusercontent.com) + commit terbaru, membandingkan versi, lalu mengunduh APK
 hanya dari repo itu (`releases/auto-trading-crypto-gold.apk`), fallback GitHub Releases.
-Di aplikasi: **Cek update di GitHub** -> **Unduh & install update**.
+Di aplikasi: Pengaturan -> **Cek update** -> **Unduh & install update**.
 APK update wajib keystore yang sama (`release.keystore` di folder source lokal, TIDAK ada di repo).
 Backup file itu; kalau hilang, update tidak bisa menimpa aplikasi lama.
 

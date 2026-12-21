@@ -14,7 +14,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * Update via GitHub Releases dari repo yang diatur pengguna (format owner/repo).
+ * Update via GitHub dari repo hardcoded (tidak bisa diubah dari UI).
  * Hanya mengunduh aset .apk dari release repo itu (github.com / objects.githubusercontent.com).
  */
 public class Updater {
@@ -34,7 +34,7 @@ public class Updater {
     }
 
     public static Info check(String repo) throws Exception {
-        if (!validRepo(repo)) throw new Exception("Repo belum diatur. Isi format owner/repo di Pengaturan.");
+        if (!validRepo(repo)) throw new Exception("Sumber update tidak valid.");
         Info info = new Info();
         try {
             String commits = Engine.httpGet("https://api.github.com/repos/" + repo + "/commits?per_page=1");
@@ -74,7 +74,7 @@ public class Updater {
             }
         }
         if (info.apkUrl == null || info.apkUrl.isEmpty())
-            throw new Exception("Belum ada version.json / release APK di repo " + repo + ".");
+            throw new Exception("Belum ada update yang tersedia.");
         return info;
     }
 
@@ -92,11 +92,11 @@ public class Updater {
 
     /** Unduh APK update; tolak host selain GitHub. Return file. */
     public static File download(Context ctx, String repo, Info info) throws Exception {
-        if (!validRepo(repo)) throw new Exception("Repo tidak valid.");
+        if (!validRepo(repo)) throw new Exception("Sumber update tidak valid.");
         boolean okUrl = info.apkUrl != null && (info.apkUrl.startsWith("https://github.com/" + repo + "/releases/download/")
             || info.apkUrl.startsWith("https://raw.githubusercontent.com/" + repo + "/"));
         if (!okUrl)
-            throw new Exception("URL APK bukan dari repo " + repo + ". Dibatalkan demi keamanan.");
+            throw new Exception("URL update tidak dikenal. Dibatalkan demi keamanan.");
         URL url = new URL(info.apkUrl);
         HttpURLConnection con = (HttpURLConnection) url.openConnection();
         con.setConnectTimeout(20000); con.setReadTimeout(60000);

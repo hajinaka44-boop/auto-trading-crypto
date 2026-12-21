@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
     List<Engine.Signal> lastSignals;
     Updater.Info pendingUpdate;
     // referensi view tab pengaturan (null bila tab lain aktif)
-    EditText modalIn, riskIn, kursIn, intervalIn, repoIn;
+    EditText modalIn, riskIn, kursIn, intervalIn;
     TextView updateView;
 
     @Override protected void onCreate(Bundle saved) {
@@ -265,7 +265,7 @@ public class MainActivity extends Activity {
 
     void render() {
         if (content == null) return;
-        modalIn = riskIn = kursIn = intervalIn = repoIn = null;
+        modalIn = riskIn = kursIn = intervalIn = null;
         updateView = null;
         content.removeAllViews();
         paintNav(); paintHeader();
@@ -691,18 +691,17 @@ public class MainActivity extends Activity {
 
         LinearLayout upd = cardBox();
         LinearLayout uTop = row();
-        uTop.addView(label("Update dari GitHub"));
+        uTop.addView(label("Update aplikasi"));
         View sp = new View(this); uTop.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         uTop.addView(chip("v" + Updater.currentVersion(this), GOLD, alpha(GOLD, 28)));
         upd.addView(uTop);
-        upd.addView(text("Aplikasi membaca version.json + commit terbaru dari repo ini, lalu cuma mau unduh APK dari repo itu.",
+        upd.addView(text("Versi terpasang v" + Updater.currentVersion(this) + ". Update dicek otomatis dari sumber resmi aplikasi ini.",
             13, MUT, false));
-        repoIn = inputIn(upd, "Repo GitHub (owner/repo)", store.repo(), false, "hajinaka44-boop/auto-trading-crypto");
         updateView = text("Belum cek update.", 13, MUT, false);
         updateView.setPadding(0, dp(12), 0, dp(4));
         upd.addView(updateView);
         upd.addView(spacer(8));
-        Button chk = ghostBtn("Cek update di GitHub", TXT, v -> checkUpdate());
+        Button chk = ghostBtn("Cek update", TXT, v -> checkUpdate());
         chk.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         upd.addView(chk);
         Button dl = primaryBtn("Unduh & install update", v -> downloadUpdate());
@@ -788,20 +787,13 @@ public class MainActivity extends Activity {
             if (risk <= 0 || risk > 10) { toast("Risiko harus 0–10%. Buat belajar, 1–2% aja."); return; }
             if (kurs < 1000) { toast("Kurs nggak masuk akal."); return; }
             interval = Math.max(15, Math.min(240, interval));
-            store.saveSettings(modal, risk, kurs, interval, repoIn.getText().toString());
+            store.saveSettings(modal, risk, kurs, interval);
             toast("Pengaturan disimpan. SL/TP posisi baru ngikutin modal ini.");
             render();
         } catch (Exception e) { toast("Ada isian yang nggak valid bre."); }
     }
-    void saveRepoQuiet() {
-        try {
-            if (repoIn != null) store.p.edit().putString("repo", repoIn.getText().toString().trim()).apply();
-        } catch (Exception ignored) {}
-    }
-
     void checkUpdate() {
-        saveRepoQuiet();
-        if (updateView != null) updateView.setText("Lagi cek GitHub…");
+        if (updateView != null) updateView.setText("Lagi cek update…");
         new Thread(() -> {
             try {
                 Updater.Info info = Updater.check(store.repo());
@@ -809,7 +801,7 @@ public class MainActivity extends Activity {
                 boolean newer = Updater.isNewer(Updater.currentVersion(this), info.tag);
                 runOnUiThread(() -> {
                     String msg = "Versi terpasang: " + Updater.currentVersion(this)
-                        + "\nTerbaru di repo: " + info.tag
+                        + "\nVersi terbaru: " + info.tag
                         + (info.commitSha != null ? " (commit " + info.commitSha + ")" : "")
                         + "\n" + (newer ? "🆕 Ada update! Tekan Unduh & install update." : "✅ Sudah versi terbaru.")
                         + "\nUkuran APK: " + String.format(Locale.US, "%.1f MB", info.apkSize / 1048576.0)
@@ -829,7 +821,7 @@ public class MainActivity extends Activity {
         if (!Updater.isNewer(Updater.currentVersion(this), pendingUpdate.tag)) {
             toast("Sudah versi terbaru, nggak perlu install ulang."); return;
         }
-        if (updateView != null) updateView.setText("Lagi unduh APK dari GitHub…");
+        if (updateView != null) updateView.setText("Lagi unduh update…");
         new Thread(() -> {
             try {
                 Updater.download(getApplicationContext(), store.repo(), pendingUpdate);

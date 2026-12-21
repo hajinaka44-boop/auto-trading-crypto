@@ -21,7 +21,8 @@ public class Store {
     public boolean killSwitch() { return p.getBoolean("killSwitch", false); }
     public boolean serviceOn() { return p.getBoolean("serviceOn", false); }
     public static final String DEFAULT_REPO = "hajinaka44-boop/auto-trading-crypto";
-    public String repo() { String r = p.getString("repo", ""); return r == null || r.trim().isEmpty() ? DEFAULT_REPO : r.trim(); }
+    // Repo update hardcoded, tidak bisa diubah dari UI/pengaturan.
+    public String repo() { return DEFAULT_REPO; }
     public double cash() { return getDouble("cash", modal()); }
     public double realized() { return getDouble("realized", 0); }
 
@@ -31,14 +32,13 @@ public class Store {
     }
     public void putDouble(String k, double v) { p.edit().putString(k, String.valueOf(v)).apply(); }
 
-    public void saveSettings(double modal, double risk, double kurs, int interval, String repo) {
+    public void saveSettings(double modal, double risk, double kurs, int interval) {
         double oldModal = modal();
         SharedPreferences.Editor e = p.edit();
         e.putString("modal", String.valueOf(modal));
         e.putString("riskPct", String.valueOf(risk));
         e.putString("kurs", String.valueOf(kurs));
         e.putInt("intervalMin", interval);
-        e.putString("repo", repo == null ? "" : repo.trim());
         // Kalau belum ada posisi & jurnal kosong, cash ikut modal baru.
         if (positions().length() == 0 && journal().length() == 0) {
             e.putString("cash", String.valueOf(modal));
