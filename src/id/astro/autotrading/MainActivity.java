@@ -986,12 +986,11 @@ public class MainActivity extends Activity {
         warn.setBackground(round(alpha(AMBER, 18), alpha(AMBER, 100), 16));
         warn.setPadding(dp(16), dp(14), dp(16), dp(14));
         warn.setLayoutParams(lpM(0, 12));
-        warn.addView(label("Baca dulu bre — soal KTP & mode real"));
-        warn.addView(text("• Menu ini buat koneksi + lihat saldo + kesiapan aja. Eksekusi order real BELUM diaktifkan, trading tetap PAPER.\n"
-            + "• Binance / Bybit / OKX itu exchange terpusat: umumnya WAJIB KYC/KTP buat trading penuh dan penarikan. Tanpa KTP akun bisa dibatasi, dan saldo bisa nyangkut nggak bisa ditarik. Jangan pakai KTP orang lain.\n"
-            + "• Jalur tanpa KTP: wallet DEX self-custody (alamat publik watch-only di bawah, tanpa KYC). Tapi beli crypto pakai rupiah tetap lewat platform ber-KYC, risiko tanggung sendiri, tetap patuhi hukum + pajak Indonesia.\n"
-            + "• KTP hilang? Urus KTP pengganti di Disdukcapil, gratis. Hampir semua jalur resmi (exchange, bank, e-wallet) butuh itu, jadi itu langkah paling bener.\n"
-            + "• API key WAJIB trade-only TANPA izin withdraw, nyalakan whitelist IP kalau bisa. Jangan pernah kasih seed phrase / private key / password akun ke aplikasi/chat mana pun — aplikasi ini nggak pernah minta itu.",
+        warn.addView(label("Keamanan & Privasi"));
+        warn.addView(text("• Seluruh data koneksi tersimpan aman di perangkat ini saja. API key terenkripsi dengan Android Keystore dan tidak pernah dikirim ke server kami — owner, admin, maupun pihak lain tidak dapat melihat atau mengaksesnya. Hanya Anda yang memegang kendali penuh atas data tersebut.\n"
+            + "• Gunakan API key dengan izin trade-only dan tanpa izin penarikan (withdraw). Aktifkan whitelist IP pada exchange apabila tersedia untuk perlindungan tambahan.\n"
+            + "• Aplikasi ini tidak pernah meminta seed phrase, private key, maupun kata sandi akun Anda. Jangan pernah membagikan data tersebut kepada siapa pun.\n"
+            + "• Mode trading saat ini adalah paper/simulasi. Koneksi akun pada menu ini hanya digunakan untuk melihat saldo dan mempersiapkan akun; eksekusi order pada akun real belum diaktifkan.",
             13, TXT, false));
         content.addView(warn);
 
@@ -1050,7 +1049,7 @@ public class MainActivity extends Activity {
 
         // --- web3 watch-only ---
         LinearLayout web3 = cardBox();
-        web3.addView(label("Wallet Web3 / DEX (watch-only, tanpa KYC)"));
+        web3.addView(label("Wallet Web3 / DEX (watch-only)"));
         web3.addView(text("Tempel ALAMAT PUBLIK aja (0x… buat Ethereum/EVM, atau alamat Solana). Aplikasi cuma membaca saldo alamat itu. Jangan pernah tempel seed phrase/private key — alamat publik itu yang aman dibagikan, seed phrase itu kunci brankasnya.",
             13, MUT, false));
         walletAddrIn = inputIn(web3, "Alamat publik", wallet.web3Address(), false, "0x… atau alamat Solana");
@@ -1080,13 +1079,11 @@ public class MainActivity extends Activity {
 
         LinearLayout ready = cardBox();
         ready.addView(label("Checklist kesiapan akun real"));
-        ready.addView(text("☐ KTP pengganti beres (Disdukcapil, gratis)\n"
-            + "☐ Akun exchange terverifikasi KYC atas nama sendiri\n"
-            + "☐ API key trade-only, withdraw mati, whitelist IP\n"
+        ready.addView(text("☐ API key trade-only, withdraw mati, whitelist IP\n"
             + "☐ Hasil paper konsisten untung beberapa minggu\n"
             + "☐ Modal real = duit dingin, siap hilang\n"
             + "☐ Kamu bilang gas + setuju tiap transaksi\n\n"
-            + "Sampai semua kecentang, mesin tetap paper. Itu bukan ngerem kamu bre, itu yang bikin saldo nggak nyangkut.",
+            + "Sampai seluruh poin terpenuhi, mesin tetap berjalan dalam mode paper/simulasi demi keamanan dana Anda.",
             13, MUT, false));
         content.addView(ready);
     }
@@ -1114,7 +1111,7 @@ public class MainActivity extends Activity {
                 + "\n\nMode tetap PAPER, order real belum diaktifkan."; }
             catch (Exception e) {
                 msg = "❌ Tes " + exName + " gagal: " + e.getMessage()
-                    + "\nCek: key/secret bener, izin baca saldo nyala, whitelist IP nggak ngeblok, dan akun nggak dibatasi wilayah/KYC.";
+                    + "\nCek: key/secret bener, izin baca saldo nyala, whitelist IP nggak ngeblok, dan akun tidak sedang dibatasi oleh exchange.";
             }
             final String f = msg;
             runOnUiThread(() -> { if (walletResult != null) walletResult.setText(f); else toast(f); });

@@ -89,7 +89,7 @@ KS_PASS=<password keystore lokal> bash build.sh
 - Update dari repo hajinaka44-boop/auto-trading-crypto; aplikasi tidak mengunduh dari sumber lain.
 - Kurs USD/IDR diatur manual di Pengaturan (default Rp16.000).
 
-## Menu Wallet (v1.3.1) — koneksi akun real, order real belum aktif
+## Menu Wallet (v1.3.2) — koneksi akun real, order real belum aktif
 - Pilihan: **Binance, Bybit, OKX** (API key + secret, OKX + passphrase) dan
   **wallet Web3/DEX watch-only** (alamat publik EVM/Solana).
 - API key wajib **trade-only tanpa izin withdraw** (+ whitelist IP). Tersimpan
@@ -100,8 +100,9 @@ KS_PASS=<password keystore lokal> bash build.sh
   dibaca dari RPC publik (ETH/SOL). **Eksekusi order real TIDAK diaktifkan** di
   rilis ini; mode trading tetap paper.
 - Aplikasi tidak pernah meminta seed phrase / private key / password akun.
-- **Soal KTP:** exchange terpusat umumnya wajib KYC/KTP untuk trading penuh dan
-  penarikan; tanpa KTP akun bisa dibatasi dan saldo nyangkut. Jalur tanpa KTP
-  hanya DEX self-custody (tanpa KYC), tapi beli crypto pakai rupiah tetap lewat
-  platform ber-KYC, risiko tanggung sendiri, patuhi hukum/pajak Indonesia.
-  KTP hilang: urus KTP pengganti di Disdukcapil (gratis).
+- **Keamanan & privasi:** seluruh data koneksi tersimpan aman di perangkat
+  pengguna saja. API key terenkripsi dengan Android Keystore dan tidak pernah
+  dikirim ke server kami — owner, admin, maupun pihak lain tidak dapat melihat
+  atau mengaksesnya. Hanya pengguna yang memegang kendali penuh atas data
+  tersebut. Mode trading saat ini paper/simulasi; koneksi akun hanya untuk
+  melihat saldo dan kesiapan, eksekusi order real belum diaktifkan.
