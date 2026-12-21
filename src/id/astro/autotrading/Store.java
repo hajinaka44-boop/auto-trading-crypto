@@ -15,7 +15,50 @@ public class Store {
     public Store(Context c) { p = c.getSharedPreferences(PREF, Context.MODE_PRIVATE); }
 
     public double modal() { return getDouble("modal", 1000000); }
-    public double riskPct() { return getDouble("riskPct", 2); }
+    /** Risiko manual hanya berlaku bila pengguna mengisinya sendiri; default otomatis aman. */
+    public boolean riskManual() { return p.getBoolean("riskManual", false); }
+    public double riskPct() { return plan().riskPct; }
+    public RiskPlan plan() { return RiskPlan.of(modal(), riskManual() ? getDouble("riskPct", 0) : 0); }
+
+    /** Risk manager otomatis: modal menentukan risiko, jumlah posisi, eksposur, cadangan. */
+    public static class RiskPlan {
+        public double modal, autoRiskPct, riskPct, riskIdr;
+        public boolean manual;
+        public int maxPositions;
+        public double exposurePct, maxExposureIdr, reservePct, reserveIdr, perPositionCapIdr;
+        public String tier;
+        public static RiskPlan of(double modal, double manualRiskPct) {
+            RiskPlan r = new RiskPlan();
+            r.modal = Math.max(0, modal);
+            if (r.modal < 500000)      { r.tier = "Modal kecil";    r.autoRiskPct = 1.0; r.maxPositions = 2; r.exposurePct = 60; }
+            else if (r.modal < 5000000){ r.tier = "Modal menengah"; r.autoRiskPct = 1.5; r.maxPositions = 3; r.exposurePct = 75; }
+            else                       { r.tier = "Modal besar";    r.autoRiskPct = 2.0; r.maxPositions = 4; r.exposurePct = 80; }
+            r.manual = manualRiskPct > 0;
+            r.riskPct = r.manual ? Math.min(10, manualRiskPct) : r.autoRiskPct;
+            r.riskIdr = r.modal * r.riskPct / 100.0;
+            r.maxExposureIdr = r.modal * r.exposurePct / 100.0;
+            r.reservePct = 100 - r.exposurePct;
+            r.reserveIdr = r.modal - r.maxExposureIdr;
+            r.perPositionCapIdr = r.maxPositions > 0 ? r.maxExposureIdr / r.maxPositions : 0;
+            return r;
+        }
+        /** Ukuran posisi agar rugi maks = risiko Rp, dibatasi cap per posisi. Return [ukuran, rugiMaks, targetTP]. */
+        public double[] sizeFor(double slPct) {
+            double frac = Math.max(0.001, slPct);
+            double size = Math.min(riskIdr / frac, perPositionCapIdr);
+            double loss = size * frac;
+            return new double[]{size, loss, loss * 2};
+        }
+        public String summary() {
+            return tier + " " + rp(modal) + " · risiko " + trimPct(riskPct) + "%/posisi (maks " + rp(riskIdr)
+                + ") · maks " + maxPositions + " posisi · eksposur maks " + trimPct(exposurePct) + "% (" + rp(maxExposureIdr)
+                + ") · cadangan cash " + rp(reserveIdr) + " · cap/posisi " + rp(perPositionCapIdr)
+                + (manual ? " · risiko manual" : " · otomatis aman");
+        }
+        public static String trimPct(double v) {
+            return v == Math.floor(v) ? String.valueOf((long) v) : String.format(Locale.US, "%.1f", v);
+        }
+    }
     public double kurs() { return getDouble("kurs", 16000); }
     public int intervalMin() { return p.getInt("intervalMin", 30); }
     public boolean killSwitch() { return p.getBoolean("killSwitch", false); }
@@ -32,11 +75,13 @@ public class Store {
     }
     public void putDouble(String k, double v) { p.edit().putString(k, String.valueOf(v)).apply(); }
 
+    /** risk <= 0 berarti otomatis aman mengikuti modal. */
     public void saveSettings(double modal, double risk, double kurs, int interval) {
         double oldModal = modal();
         SharedPreferences.Editor e = p.edit();
         e.putString("modal", String.valueOf(modal));
         e.putString("riskPct", String.valueOf(risk));
+        e.putBoolean("riskManual", risk > 0);
         e.putString("kurs", String.valueOf(kurs));
         e.putInt("intervalMin", interval);
         // Kalau belum ada posisi & jurnal kosong, cash ikut modal baru.

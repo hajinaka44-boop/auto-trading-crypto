@@ -283,21 +283,27 @@ public class Engine {
         if (store.killSwitch()) {
             log.append("Kill switch aktif, auto-buy mati. ");
         } else {
+            Store.RiskPlan plan = store.plan();
             for (Signal s : signals) {
                 if (s.gatesPassed < 9) continue;
-                if (positions.length() >= 3) { log.append("Posisi sudah 3, stop nambah. "); break; }
+                if (positions.length() >= plan.maxPositions) {
+                    log.append("Posisi sudah ").append(plan.maxPositions).append("/").append(plan.maxPositions)
+                       .append(" (batas risk manager ").append(plan.tier.toLowerCase(Locale.US)).append("), stop nambah. ");
+                    break;
+                }
                 if (hasPosition(positions, s.symbol)) continue;
                 if (now < store.cooldownUntil(s.symbol)) continue;
-                double modal = store.modal(), riskIdr = modal * store.riskPct() / 100.0;
-                double slDist = Math.max(s.atr * 1.5, s.price * 0.02);
-                slDist = Math.min(slDist, s.price * 0.04);
-                if (s.support > 0 && s.support < s.price) {
-                    double supDist = s.price - s.support * 0.998;
-                    if (supDist > s.price * 0.008 && supDist < slDist) slDist = supDist;
-                }
+                double exposureNow = 0;
+                for (JSONObject pp : Store.toList(positions)) exposureNow += pp.optDouble("valueIdr");
+                double exposureRoom = plan.maxExposureIdr - exposureNow;
+                double cashRoom = cash - plan.reserveIdr;
+                if (exposureRoom <= 0) { log.append("Eksposur sudah maks ").append(Store.rp(plan.maxExposureIdr)).append(", nggak nambah posisi. "); break; }
+                if (cashRoom <= 0) { log.append("Cash tinggal cadangan ").append(Store.rp(plan.reserveIdr)).append(", nggak diganggu. "); break; }
+                double slDist = planSlDist(s);
                 double slPct = slDist / s.price;
-                double valueIdr = Math.min(riskIdr / slPct, Math.min(modal * 0.5, cash));
-                if (valueIdr < 10000) { log.append("Cash paper kurang buat ").append(s.symbol).append(". "); continue; }
+                double valueIdr = Math.min(plan.sizeFor(slPct)[0], Math.min(exposureRoom, cashRoom));
+                double minTrade = Math.min(10000, plan.modal * 0.05);
+                if (valueIdr < minTrade) { log.append("Ruang posisi/cash kurang buat ").append(s.symbol).append(" (sisa aman ").append(Store.rp(Math.max(0, valueIdr))).append("). "); continue; }
                 double qty = valueIdr / kurs / s.price;
                 double sl = s.price - slDist, tp = s.price + slDist * 2;
                 try {
@@ -311,7 +317,8 @@ public class Engine {
                 String msg = "AUTO BUY " + s.symbol + " di " + Store.usd(s.price) + " senilai " + Store.rp(valueIdr)
                     + " (skor " + String.format(Locale.US, "%.0f", s.score) + ", 9/9 syarat). SL " + Store.usd(sl)
                     + " (-" + String.format(Locale.US, "%.1f", slPct * 100) + "%, risiko maks " + Store.rp(valueIdr * slPct)
-                    + ") • TP " + Store.usd(tp) + " (+" + String.format(Locale.US, "%.1f", slPct * 200) + "%).";
+                    + ") • TP " + Store.usd(tp) + " (+" + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +"
+                    + Store.rp(valueIdr * slPct * 2) + "). Risk manager: " + plan.summary() + ".";
                 store.addJournal(msg); log.append(msg).append(" ");
             }
         }
@@ -322,6 +329,16 @@ public class Engine {
         return log.toString().trim();
     }
 
+    /** Jarak SL rencana: ATR/support, dibatasi 0,8%-4% harga. */
+    public static double planSlDist(Signal s) {
+        double slDist = Math.max(s.atr * 1.5, s.price * 0.02);
+        slDist = Math.min(slDist, s.price * 0.04);
+        if (s.support > 0 && s.support < s.price) {
+            double supDist = s.price - s.support * 0.998;
+            if (supDist > s.price * 0.008 && supDist < slDist) slDist = supDist;
+        }
+        return slDist;
+    }
     static Signal find(List<Signal> signals, String sym) {
         for (Signal s : signals) if (s.symbol.equals(sym)) return s;
         return null;

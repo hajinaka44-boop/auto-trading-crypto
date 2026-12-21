@@ -18,11 +18,24 @@ Dark theme premium satu aksen emas; hijau/merah hanya buat naik/turun/sinyal.
 4. Tekan **Scan sekarang** buat lihat sinyal, lalu **Nyalakan mesin latar belakang** biar scan berkala jalan.
 5. Atur modal paper + risiko % di Pengaturan. SL/TP dihitung otomatis dari modal.
 
+## Risk manager otomatis (v1.2.0)
+Ketik modal di Pengaturan, rencana aman langsung dihitung + preview live:
+- Modal kecil (<Rp500rb): risiko 1%/posisi, maks 2 posisi, eksposur maks 60%, cadangan cash 40%.
+- Modal menengah (Rp500rb–<Rp5jt): risiko 1,5%, maks 3 posisi, eksposur 75%.
+- Modal besar (≥Rp5jt): risiko maks 2%, maks 4 posisi, eksposur 80%.
+- Contoh modal Rp100.000: risiko maks Rp1.000/posisi, maks 2 posisi, eksposur maks Rp60.000,
+  cadangan Rp40.000, cap Rp30.000/posisi. SL -3% → pasang Rp30.000 (kena cap), rugi maks Rp900,
+  TP +6% target +Rp1.800. SL -4% → pasang Rp25.000, rugi maks Rp1.000, TP +8% target +Rp2.000.
+- Ukuran posisi = risiko Rp / jarak SL (ATR/support, maks 4%), dibatasi cap per posisi,
+  sisa eksposur, dan cash di atas cadangan. TP = 2× jarak SL (R:R 1:2).
+- Risiko % bisa diisi manual buat override; kosongkan = otomatis aman mengikuti modal.
+- Dashboard + kartu aset Scanner menampilkan ringkasan/rencana posisi dengan angka Rupiah.
+
 ## Cara kerja auto buy/sell
 - Scanner menilai 9 syarat: skor ≥60, tren EMA naik, timeframe 1j/4j/harian searah, ADX ≥20,
   RSI 45–72, volume mendukung, tanpa divergensi bearish, ruang naik cukup, sinyal stabil 3 putaran.
 - Cuma kalau 9/9 lolos mesin auto-buy paper. SL dari ATR/support (maks 4%), TP = 2× jarak SL,
-  ukuran posisi dari risiko % modal (default 2%), trailing ke impas, cooldown 24 jam, kill switch.
+  ukuran posisi dari risk manager otomatis mengikuti modal (lihat atas), trailing ke impas, cooldown 24 jam, kill switch.
 - Mesin jalan sebagai foreground service + notifikasi, scan tiap 15–240 menit (default 30).
   Android bisa menunda scan demi baterai; matikan optimasi baterai untuk aplikasi ini kalau mau lebih rajin.
 

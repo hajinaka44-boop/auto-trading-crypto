@@ -1,6 +1,6 @@
 {
-  "versionName": "1.1.2",
-  "versionCode": 5,
+  "versionName": "1.2.0",
+  "versionCode": 6,
   "apk": "releases/auto-trading-crypto-gold.apk.b64",
-  "changelog": "v1.1.2: field Repo GitHub dihapus dari Pengaturan, sumber update hardcoded di kode dan tidak bisa diubah dari UI. Cuma versi terpasang + tombol Cek update. Paper trading, bukan nasihat keuangan."
+  "changelog": "v1.2.0: risk manager otomatis. Ketik modal (mis. Rp100.000) langsung keluar rencana aman: risiko per posisi, maks posisi, eksposur, cadangan cash, cap per posisi, contoh pasang + SL/TP dalam % dan Rp. Modal kecil risiko 1%/2 posisi/eksposur 60%, menengah 1,5%/3/75%, besar maks 2%/4/80%. Risiko % bisa dioverride manual, kosong = otomatis. Mesin nolak posisi baru bila batas posisi/eksposur/cadangan kena. Paper trading, bukan nasihat keuangan."
 }

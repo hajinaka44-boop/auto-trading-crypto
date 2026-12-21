@@ -12,7 +12,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -68,6 +70,7 @@ public class MainActivity extends Activity {
     // referensi view tab pengaturan (null bila tab lain aktif)
     EditText modalIn, riskIn, kursIn, intervalIn;
     TextView updateView;
+    LinearLayout riskPreview;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -307,8 +310,9 @@ public class MainActivity extends Activity {
         LinearLayout stats = row();
         stats.addView(statBox("Cash", Store.rp(store.cash())), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         stats.addView(statBox("Realized", (store.realized() >= 0 ? "+" : "") + Store.rp(store.realized())), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats.addView(statBox("Posisi", posCount + " / 3"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats.addView(statBox("Risiko", store.riskPct() + "%"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Store.RiskPlan plan = store.plan();
+        stats.addView(statBox("Posisi", posCount + " / " + plan.maxPositions), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        stats.addView(statBox("Risiko", Store.RiskPlan.trimPct(plan.riskPct) + "%"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hero.addView(stats);
         content.addView(hero);
 
@@ -331,6 +335,7 @@ public class MainActivity extends Activity {
 
         Button scanBtn = primaryBtn(scanning ? "Lagi scan harga asli…" : "◎  Scan sekarang + jalankan auto paper", v -> scanNow());
         scanBtn.setEnabled(!scanning);
+        content.addView(riskCard(plan, posCount));
         content.addView(scanBtn);
         LinearLayout two = row();
         Button svc = ghostBtn(store.serviceOn() ? "⏹ Stop latar belakang" : "▶ Nyalakan latar belakang", TXT, v -> toggleService());
@@ -378,6 +383,75 @@ public class MainActivity extends Activity {
         TextView bo = text(body, 13, MUT, false); bo.setGravity(Gravity.CENTER);
         c.addView(ic); c.addView(ti); c.addView(bo);
         return c;
+    }
+
+
+    /** Kartu ringkasan risk manager otomatis (Dashboard). */
+    LinearLayout riskCard(Store.RiskPlan plan, int posCount) {
+        LinearLayout c = cardBox();
+        LinearLayout top = row();
+        top.addView(label("Risk manager otomatis"));
+        View sp = new View(this); top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(chip(plan.tier.toUpperCase(Locale.US), GOLD, alpha(GOLD, 28)));
+        c.addView(top);
+        c.addView(text("Modal " + Store.rp(plan.modal) + " → risiko maks " + Store.rp(plan.riskIdr)
+            + "/posisi (" + Store.RiskPlan.trimPct(plan.riskPct) + "%" + (plan.manual ? ", manual" : ", otomatis aman") + ")"
+            + " · posisi " + posCount + "/" + plan.maxPositions
+            + " · eksposur maks " + Store.rp(plan.maxExposureIdr) + " (" + Store.RiskPlan.trimPct(plan.exposurePct) + "%)"
+            + " · cadangan cash " + Store.rp(plan.reserveIdr) + " nggak diganggu"
+            + " · cap " + Store.rp(plan.perPositionCapIdr) + "/posisi. TP selalu 2× jarak SL (R:R 1:2).",
+            13, MUT, false));
+        return c;
+    }
+
+    /** Isi preview hitungan dari modal yang lagi diketik (Pengaturan). */
+    void fillRiskPreview(LinearLayout box, double modal, double manualRisk) {
+        box.removeAllViews();
+        if (modal < 10000) {
+            box.addView(text("Ketik modal minimal Rp10.000, hitungannya langsung muncul di sini bre.", 13, MUT, false));
+            return;
+        }
+        Store.RiskPlan plan = Store.RiskPlan.of(modal, manualRisk);
+        LinearLayout top = row();
+        top.addView(label("Rencana otomatis buat modal ini"));
+        View sp = new View(this); top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(chip(plan.tier.toUpperCase(Locale.US), GOLD, alpha(GOLD, 28)));
+        box.addView(top);
+        box.addView(spacer(8));
+        String[][] rows = {
+            {"Risiko maks per posisi", Store.rp(plan.riskIdr) + "  (" + Store.RiskPlan.trimPct(plan.riskPct) + "% modal"
+                + (plan.manual ? ", manual" : ", otomatis") + ")"},
+            {"Maks posisi barengan", plan.maxPositions + " posisi"},
+            {"Total eksposur maks", Store.rp(plan.maxExposureIdr) + "  (" + Store.RiskPlan.trimPct(plan.exposurePct) + "% modal)"},
+            {"Cadangan cash (nggak diganggu)", Store.rp(plan.reserveIdr) + "  (" + Store.RiskPlan.trimPct(plan.reservePct) + "%)"},
+            {"Cap ukuran per posisi", Store.rp(plan.perPositionCapIdr)},
+        };
+        for (String[] r : rows) {
+            LinearLayout line = row();
+            line.setPadding(0, dp(3), 0, dp(3));
+            line.addView(text(r[0], 13, MUT, false));
+            View sp2 = new View(this); line.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
+            line.addView(text(r[1], 13, TXT, true));
+            box.addView(line);
+        }
+        box.addView(divider());
+        box.addView(label("Contoh pasang posisi (TP = 2× SL)"));
+        box.addView(spacer(6));
+        double[] examples = {0.02, 0.03, 0.04};
+        for (double slPct : examples) {
+            double[] sz = plan.sizeFor(slPct);
+            box.addView(text("SL -" + Store.RiskPlan.trimPct(slPct * 100) + "% → pasang " + Store.rp(sz[0])
+                + " · rugi maks " + Store.rp(sz[1])
+                + " · TP +" + Store.RiskPlan.trimPct(slPct * 200) + "% target +" + Store.rp(sz[2]),
+                13, TXT, false));
+        }
+        box.addView(spacer(6));
+        box.addView(text("Di pasar nyata jarak SL dihitung dari ATR/support (maks 4%), ukuran posisi menyesuaikan biar rugi maks tetap segitu. Mesin nolak posisi baru kalau batas posisi/eksposur/cadangan sudah kena.",
+            12, MUT, false));
+    }
+    double parseNum(EditText e) {
+        try { return Double.parseDouble(e.getText().toString().replace(',', '.').replaceAll("[^0-9.]", "")); }
+        catch (Exception ex) { return 0; }
     }
 
     // ================= Scanner =================
@@ -511,6 +585,18 @@ public class MainActivity extends Activity {
                 g.addView(text(s.gateNames[i], 13, s.gates[i] ? TXT : MUT, false));
                 card.addView(g);
             }
+            card.addView(divider());
+            Store.RiskPlan plan = store.plan();
+            double slDist = Engine.planSlDist(s);
+            double slPct = s.price > 0 ? slDist / s.price : 0;
+            double[] sz = plan.sizeFor(slPct);
+            card.addView(label("Rencana posisi kalau lolos (modal " + Store.rp(plan.modal) + ")"));
+            card.addView(spacer(6));
+            card.addView(text("Pasang " + Store.rp(sz[0]) + " · SL " + Store.usd(s.price - slDist)
+                + " (-" + String.format(Locale.US, "%.1f", slPct * 100) + "%, rugi maks " + Store.rp(sz[1]) + ")"
+                + " · TP " + Store.usd(s.price + slDist * 2)
+                + " (+" + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +" + Store.rp(sz[2]) + ")",
+                13, TXT, false));
             if (s.gatesPassed < 9) {
                 card.addView(spacer(8));
                 card.addView(text("Kurang " + (9 - s.gatesPassed) + " syarat lagi. Mesin nahan diri sampai semuanya hijau — itu yang bikin risiko terkendali.",
@@ -664,13 +750,29 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("Pengaturan"));
 
         LinearLayout modal = cardBox();
-        modal.addView(label("Modal & risiko"));
-        modal.addView(text("SL/TP dihitung otomatis dari modal: risiko per posisi dibatasi % ini, SL dari ATR/support (maks 4%), TP = 2× jarak SL. Makin kecil risiko %, makin aman.",
+        modal.addView(label("Modal & risk manager otomatis"));
+        modal.addView(text("Ketik modal aja bre, sisanya dihitung otomatis yang aman: modal kecil (<Rp500rb) risiko 1%, maks 2 posisi, eksposur 60%; menengah risiko 1,5%, maks 3 posisi, eksposur 75%; besar (≥Rp5jt) risiko maks 2%, maks 4 posisi, eksposur 80%. SL dari ATR/support (maks 4%), TP = 2× jarak SL.",
             13, MUT, false));
-        modalIn = inputIn(modal, "Modal paper (Rp)", String.valueOf((long) store.modal()), true, "1000000");
-        riskIn = inputIn(modal, "Risiko maks per posisi (% modal)", String.valueOf(store.riskPct()), true, "2");
+        modalIn = inputIn(modal, "Modal paper (Rp)", String.valueOf((long) store.modal()), true, "100000");
+        riskIn = inputIn(modal, "Risiko per posisi (% modal) — kosongkan = otomatis aman",
+            store.riskManual() ? String.valueOf(store.getDouble("riskPct", 0)) : "", true, "otomatis");
         kursIn = inputIn(modal, "Kurs USD/IDR", String.valueOf((long) store.kurs()), true, "16000");
         intervalIn = inputIn(modal, "Interval scan latar belakang (menit, 15–240)", String.valueOf(store.intervalMin()), true, "30");
+        modal.addView(spacer(14));
+        riskPreview = new LinearLayout(this);
+        riskPreview.setOrientation(LinearLayout.VERTICAL);
+        riskPreview.setBackground(round(SURFACE2, BORDER, 14));
+        riskPreview.setPadding(dp(14), dp(12), dp(14), dp(12));
+        modal.addView(riskPreview);
+        Runnable refreshPreview = () -> fillRiskPreview(riskPreview, parseNum(modalIn), parseNum(riskIn));
+        TextWatcher watcher = new TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) { refreshPreview.run(); }
+            public void afterTextChanged(Editable e) {}
+        };
+        modalIn.addTextChangedListener(watcher);
+        riskIn.addTextChangedListener(watcher);
+        refreshPreview.run();
         modal.addView(spacer(14));
         Button save = primaryBtn("Simpan pengaturan", v -> saveSettings());
         save.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -780,15 +882,18 @@ public class MainActivity extends Activity {
     void saveSettings() {
         try {
             double modal = Double.parseDouble(modalIn.getText().toString().replaceAll("[^0-9.]", ""));
-            double risk = Double.parseDouble(riskIn.getText().toString().replace(',', '.'));
+            String riskTxt = riskIn.getText().toString().trim().replace(',', '.');
+            double risk = riskTxt.isEmpty() ? 0 : Double.parseDouble(riskTxt);
             double kurs = Double.parseDouble(kursIn.getText().toString().replaceAll("[^0-9.]", ""));
             int interval = Integer.parseInt(intervalIn.getText().toString().replaceAll("[^0-9]", ""));
             if (modal < 10000) { toast("Modal minimal Rp10.000 ya bre."); return; }
-            if (risk <= 0 || risk > 10) { toast("Risiko harus 0–10%. Buat belajar, 1–2% aja."); return; }
+            if (risk < 0 || risk > 10) { toast("Risiko harus 0–10% (kosong = otomatis). Buat belajar, 1–2% aja."); return; }
             if (kurs < 1000) { toast("Kurs nggak masuk akal."); return; }
             interval = Math.max(15, Math.min(240, interval));
             store.saveSettings(modal, risk, kurs, interval);
-            toast("Pengaturan disimpan. SL/TP posisi baru ngikutin modal ini.");
+            Store.RiskPlan plan = store.plan();
+            store.addJournal("Risk manager: " + plan.summary() + ".");
+            toast("Disimpan bre. " + plan.summary());
             render();
         } catch (Exception e) { toast("Ada isian yang nggak valid bre."); }
     }
