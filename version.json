@@ -1,6 +1,6 @@
 {
-  "versionName": "1.3.0",
-  "versionCode": 7,
+  "versionName": "1.3.1",
+  "versionCode": 8,
   "apk": "releases/auto-trading-crypto-gold.apk.b64",
-  "changelog": "v1.3.0: deteksi arah otomatis + live trading/chart. Lagi naik pasang LONG, lagi turun pasang SHORT (paper/simulasi, bukan margin asli), sideways TUNGGU. Gerbang 9 syarat cerminan buat kedua arah (skor, EMA 1j/4j/harian, ADX, RSI sehat per arah, volume, divergensi, ruang gerak, stabil 3 putaran), SL/TP/trailing menyesuaikan arah, risk manager modal v1.2.0 tetap berlaku. Tab Live baru: candlestick chart canvas (pilih aset, 1j/4j/harian, EMA9/EMA21, garis harga terakhir), harga live 9 aset berkedip hijau/merah refresh 15 detik, panel arah terdeteksi, posisi terbuka PnL live + tombol tutup manual."
+  "changelog": "v1.3.1: deteksi arah otomatis (naik LONG, turun SHORT paper, sideways TUNGGU) + tab Live candlestick chart/harga berkedip/PnL live/tutup manual + menu Wallet. Wallet: hubungkan Binance/Bybit/OKX pakai API key trade-only tanpa withdraw, tersimpan terenkripsi Android Keystore di HP, tes koneksi + saldo read-only; wallet Web3/DEX watch-only pakai alamat publik. Eksekusi order real BELUM diaktifkan, trading tetap paper. Info jujur di menu: exchange terpusat umumnya wajib KYC/KTP, tanpa KTP saldo bisa nyangkut; jalur tanpa KTP cuma DEX self-custody, urus KTP pengganti di Disdukcapil (gratis)."
 }

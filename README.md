@@ -5,12 +5,12 @@ Aplikasi Android native buat belajar auto trading crypto (BTC, ETH, SOL, XRP, AD
 nggak ada kolom seed phrase/private key/password/API key. Bukan nasihat keuangan.
 
 ## Tampilan (redesign profesional v1.1.0, tab Live v1.3.0)
-Bottom navigation 6 tab: **Dashboard** (hero portofolio + status mesin + sinyal teratas),
+Bottom navigation 7 tab: **Dashboard** (hero portofolio + status mesin + sinyal teratas),
 **Live** (candlestick chart + harga live + arah terdeteksi + posisi PnL live, lihat bawah),
 **Scanner** (kartu 9 aset + sparkline + chip arah NAIK/TURUN/SIDEWAYS, badge skor, ketuk kartu
 buat papan 9 syarat centang/silang, urut Skor/%24j/Syarat), **Posisi** (bar SL–impas–TP + PnL +
-tutup manual), **Jurnal** (filter Semua/Long/Short/Close/Info),
-**Pengaturan** (modal/risiko, mesin, update GitHub, kill switch, keamanan).
+tutup manual), **Wallet** (hubungkan akun real, lihat bawah), **Jurnal** (filter Semua/Long/Short/Close/Info),
+**Atur/Pengaturan** (modal/risiko, mesin, update GitHub, kill switch, keamanan).
 Dark theme premium satu aksen emas; hijau/merah hanya buat naik/turun/sinyal.
 
 ## Deteksi arah otomatis + Live (v1.3.0)
@@ -88,3 +88,20 @@ KS_PASS=<password keystore lokal> bash build.sh
 - Background dibatasi Android (Doze/optimasi baterai OEM); scan bisa telat.
 - Update dari repo hajinaka44-boop/auto-trading-crypto; aplikasi tidak mengunduh dari sumber lain.
 - Kurs USD/IDR diatur manual di Pengaturan (default Rp16.000).
+
+## Menu Wallet (v1.3.1) — koneksi akun real, order real belum aktif
+- Pilihan: **Binance, Bybit, OKX** (API key + secret, OKX + passphrase) dan
+  **wallet Web3/DEX watch-only** (alamat publik EVM/Solana).
+- API key wajib **trade-only tanpa izin withdraw** (+ whitelist IP). Tersimpan
+  **terenkripsi Android Keystore (AES-GCM)** di HP, tidak pernah di-log/di-push,
+  hanya dikirim ke exchange pemiliknya saat tes saldo.
+- Tombol tes koneksi **read-only** mengambil saldo (Binance spot / Bybit Unified /
+  OKX trading) dengan tanda tangan HMAC resmi masing-masing exchange. Saldo Web3
+  dibaca dari RPC publik (ETH/SOL). **Eksekusi order real TIDAK diaktifkan** di
+  rilis ini; mode trading tetap paper.
+- Aplikasi tidak pernah meminta seed phrase / private key / password akun.
+- **Soal KTP:** exchange terpusat umumnya wajib KYC/KTP untuk trading penuh dan
+  penarikan; tanpa KTP akun bisa dibatasi dan saldo nyangkut. Jalur tanpa KTP
+  hanya DEX self-custody (tanpa KYC), tapi beli crypto pakai rupiah tetap lewat
+  platform ber-KYC, risiko tanggung sendiri, patuhi hukum/pajak Indonesia.
+  KTP hilang: urus KTP pengganti di Disdukcapil (gratis).

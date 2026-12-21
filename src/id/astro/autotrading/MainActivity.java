@@ -58,8 +58,8 @@ public class MainActivity extends Activity {
     static final int AMBER   = Color.rgb(245, 158, 11);
     static final int ON_GOLD = Color.rgb(26, 18, 0);
 
-    static final String[] TABS = {"Dashboard", "Live", "Scanner", "Posisi", "Jurnal", "Pengaturan"};
-    static final String[] TAB_ICONS = {"◈", "◉", "◎", "▦", "☰", "⚙"};
+    static final String[] TABS = {"Dashboard", "Live", "Scanner", "Posisi", "Wallet", "Jurnal", "Atur"};
+    static final String[] TAB_ICONS = {"◈", "◉", "◎", "▦", "⬢", "☰", "⚙"};
 
     Store store;
     LinearLayout content, navBar, headerBox;
@@ -95,11 +95,17 @@ public class MainActivity extends Activity {
     // referensi view tab pengaturan (null bila tab lain aktif)
     EditText modalIn, riskIn, kursIn, intervalIn;
     TextView updateView;
+    // ---- tab Wallet ----
+    Wallet wallet;
+    int walletExchange = 0;
+    EditText walletKeyIn, walletSecretIn, walletPassIn, walletAddrIn;
+    TextView walletResult;
     LinearLayout riskPreview;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         store = new Store(this);
+        wallet = new Wallet(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
         }
@@ -296,6 +302,8 @@ public class MainActivity extends Activity {
         if (content == null) return;
         modalIn = riskIn = kursIn = intervalIn = null;
         updateView = null;
+        walletKeyIn = walletSecretIn = walletPassIn = walletAddrIn = null;
+        walletResult = null;
         content.removeAllViews();
         paintNav(); paintHeader();
         if (tab != 1) liveHandler.removeCallbacks(liveLoop);
@@ -304,7 +312,8 @@ public class MainActivity extends Activity {
             case 1: renderLive(); break;
             case 2: renderScanner(); break;
             case 3: renderPositions(); break;
-            case 4: renderJournal(); break;
+            case 4: renderWallet(); break;
+            case 5: renderJournal(); break;
             default: renderSettings(); break;
         }
     }
@@ -967,6 +976,165 @@ public class MainActivity extends Activity {
         if (price <= 0) { toast("Harga live belum ada bre, scan / buka tab Live dulu."); return; }
         toast(Engine.closePosition(this, sym, price));
         render();
+    }
+
+    // ================= Wallet =================
+    void renderWallet() {
+        content.addView(sectionTitle("Wallet — hubungkan akun real"));
+        LinearLayout warn = new LinearLayout(this);
+        warn.setOrientation(LinearLayout.VERTICAL);
+        warn.setBackground(round(alpha(AMBER, 18), alpha(AMBER, 100), 16));
+        warn.setPadding(dp(16), dp(14), dp(16), dp(14));
+        warn.setLayoutParams(lpM(0, 12));
+        warn.addView(label("Baca dulu bre — soal KTP & mode real"));
+        warn.addView(text("• Menu ini buat koneksi + lihat saldo + kesiapan aja. Eksekusi order real BELUM diaktifkan, trading tetap PAPER.\n"
+            + "• Binance / Bybit / OKX itu exchange terpusat: umumnya WAJIB KYC/KTP buat trading penuh dan penarikan. Tanpa KTP akun bisa dibatasi, dan saldo bisa nyangkut nggak bisa ditarik. Jangan pakai KTP orang lain.\n"
+            + "• Jalur tanpa KTP: wallet DEX self-custody (alamat publik watch-only di bawah, tanpa KYC). Tapi beli crypto pakai rupiah tetap lewat platform ber-KYC, risiko tanggung sendiri, tetap patuhi hukum + pajak Indonesia.\n"
+            + "• KTP hilang? Urus KTP pengganti di Disdukcapil, gratis. Hampir semua jalur resmi (exchange, bank, e-wallet) butuh itu, jadi itu langkah paling bener.\n"
+            + "• API key WAJIB trade-only TANPA izin withdraw, nyalakan whitelist IP kalau bisa. Jangan pernah kasih seed phrase / private key / password akun ke aplikasi/chat mana pun — aplikasi ini nggak pernah minta itu.",
+            13, TXT, false));
+        content.addView(warn);
+
+        // --- exchange ---
+        LinearLayout ex = cardBox();
+        ex.addView(label("Hubungkan exchange (API trade-only)"));
+        ex.addView(spacer(10));
+        LinearLayout chips = row();
+        for (int i = 0; i < Wallet.EXCHANGES.length; i++) {
+            final int idx = i;
+            String name = Wallet.EXCHANGES[i];
+            TextView c = chip(name + (wallet.hasKeys(name) ? " ✓" : ""),
+                walletExchange == i ? ON_GOLD : MUT, walletExchange == i ? GOLD : SURFACE2);
+            c.setPadding(dp(14), dp(7), dp(14), dp(7));
+            LinearLayout.LayoutParams cp = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(0, 0, dp(8), 0);
+            c.setLayoutParams(cp);
+            c.setOnClickListener(v -> { walletExchange = idx; render(); });
+            chips.addView(c);
+        }
+        ex.addView(chips);
+        String exName = Wallet.EXCHANGES[walletExchange];
+        ex.addView(spacer(6));
+        ex.addView(text(wallet.hasKeys(exName)
+            ? "Status: API key tersimpan terenkripsi di HP ini (" + wallet.maskedKey(exName) + "). Isi ulang di bawah buat mengganti."
+            : "Status: belum terhubung. Buat API key di " + exName + " dengan izin baca saldo + trade saja, withdraw MATI, lalu tempel di sini.",
+            13, MUT, false));
+        walletKeyIn = inputIn(ex, "API key " + exName, "", false, "tempel API key");
+        walletKeyIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        walletSecretIn = inputIn(ex, "API secret " + exName, "", false, "tempel API secret");
+        walletSecretIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (exName.equals("OKX")) {
+            walletPassIn = inputIn(ex, "Passphrase API OKX", "", false, "passphrase yang kamu buat di OKX");
+            walletPassIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        }
+        ex.addView(spacer(14));
+        Button save = primaryBtn("Simpan terenkripsi di HP", v -> saveWalletKeys(exName));
+        save.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ex.addView(save);
+        LinearLayout two = row();
+        Button test = ghostBtn("Tes koneksi + saldo (read-only)", TXT, v -> testWallet(exName));
+        test.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button del = ghostBtn("Hapus key", RED, v -> {
+            wallet.deleteKeys(exName);
+            toast("API key " + exName + " dihapus dari HP ini.");
+            render();
+        });
+        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        dp2.setMargins(dp(10), 0, 0, dp(10));
+        del.setLayoutParams(dp2);
+        two.addView(test); two.addView(del);
+        ex.addView(two);
+        ex.addView(text("Key disimpan terenkripsi Android Keystore di HP ini, nggak pernah di-upload/log. Tes saldo cuma membaca, nggak bisa order/withdraw dari aplikasi ini.",
+            12, MUT, false));
+        content.addView(ex);
+
+        // --- web3 watch-only ---
+        LinearLayout web3 = cardBox();
+        web3.addView(label("Wallet Web3 / DEX (watch-only, tanpa KYC)"));
+        web3.addView(text("Tempel ALAMAT PUBLIK aja (0x… buat Ethereum/EVM, atau alamat Solana). Aplikasi cuma membaca saldo alamat itu. Jangan pernah tempel seed phrase/private key — alamat publik itu yang aman dibagikan, seed phrase itu kunci brankasnya.",
+            13, MUT, false));
+        walletAddrIn = inputIn(web3, "Alamat publik", wallet.web3Address(), false, "0x… atau alamat Solana");
+        web3.addView(spacer(14));
+        LinearLayout two3 = row();
+        Button save3 = primaryBtn("Simpan + cek saldo", v -> saveWeb3());
+        save3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button del3 = ghostBtn("Hapus alamat", RED, v -> {
+            wallet.deleteWeb3Address();
+            toast("Alamat watch-only dihapus.");
+            render();
+        });
+        LinearLayout.LayoutParams dp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        dp3.setMargins(dp(10), 0, 0, dp(10));
+        del3.setLayoutParams(dp3);
+        two3.addView(save3); two3.addView(del3);
+        web3.addView(two3);
+        content.addView(web3);
+
+        // --- hasil + kesiapan ---
+        LinearLayout res = cardBox();
+        res.addView(label("Hasil tes koneksi"));
+        walletResult = text("Belum ada tes. Simpan key/alamat, lalu tekan tes saldo.", 13, MUT, false);
+        walletResult.setPadding(0, dp(8), 0, 0);
+        res.addView(walletResult);
+        content.addView(res);
+
+        LinearLayout ready = cardBox();
+        ready.addView(label("Checklist kesiapan akun real"));
+        ready.addView(text("☐ KTP pengganti beres (Disdukcapil, gratis)\n"
+            + "☐ Akun exchange terverifikasi KYC atas nama sendiri\n"
+            + "☐ API key trade-only, withdraw mati, whitelist IP\n"
+            + "☐ Hasil paper konsisten untung beberapa minggu\n"
+            + "☐ Modal real = duit dingin, siap hilang\n"
+            + "☐ Kamu bilang gas + setuju tiap transaksi\n\n"
+            + "Sampai semua kecentang, mesin tetap paper. Itu bukan ngerem kamu bre, itu yang bikin saldo nggak nyangkut.",
+            13, MUT, false));
+        content.addView(ready);
+    }
+
+    void saveWalletKeys(String exName) {
+        String key = walletKeyIn == null ? "" : walletKeyIn.getText().toString().trim();
+        String secret = walletSecretIn == null ? "" : walletSecretIn.getText().toString().trim();
+        String pass = walletPassIn == null ? "" : walletPassIn.getText().toString().trim();
+        if (key.length() < 8 || secret.length() < 8) {
+            toast("API key + secret kelihatan kependekan bre, cek lagi tempelannya."); return;
+        }
+        if (exName.equals("OKX") && pass.isEmpty()) { toast("OKX butuh passphrase API bre."); return; }
+        try {
+            wallet.saveKeys(exName, key, secret, pass);
+            toast("Tersimpan terenkripsi. Sekarang tes saldo bre.");
+            render();
+        } catch (Exception e) { toast("Gagal simpan terenkripsi: " + e.getMessage()); }
+    }
+    void testWallet(String exName) {
+        if (!wallet.hasKeys(exName)) { toast("Simpan API key " + exName + " dulu bre."); return; }
+        if (walletResult != null) walletResult.setText("Lagi tes koneksi read-only ke " + exName + "…");
+        new Thread(() -> {
+            String msg;
+            try { msg = wallet.testBalance(exName)
+                + "\n\nMode tetap PAPER, order real belum diaktifkan."; }
+            catch (Exception e) {
+                msg = "❌ Tes " + exName + " gagal: " + e.getMessage()
+                    + "\nCek: key/secret bener, izin baca saldo nyala, whitelist IP nggak ngeblok, dan akun nggak dibatasi wilayah/KYC.";
+            }
+            final String f = msg;
+            runOnUiThread(() -> { if (walletResult != null) walletResult.setText(f); else toast(f); });
+        }).start();
+    }
+    void saveWeb3() {
+        String addr = walletAddrIn == null ? "" : walletAddrIn.getText().toString().trim();
+        if (!Wallet.looksLikeAddress(addr)) {
+            toast("Itu nggak kelihatan kayak alamat publik EVM/Solana bre. Ingat: alamat publik aja, BUKAN seed phrase.");
+            return;
+        }
+        wallet.saveWeb3Address(addr);
+        if (walletResult != null) walletResult.setText("Lagi cek saldo alamat publik…");
+        new Thread(() -> {
+            String msg;
+            try { msg = wallet.web3Balance(addr); }
+            catch (Exception e) { msg = "❌ Cek saldo gagal: " + e.getMessage(); }
+            final String f = msg;
+            runOnUiThread(() -> { if (walletResult != null) walletResult.setText(f); else toast(f); });
+        }).start();
     }
 
     // ================= Jurnal =================
