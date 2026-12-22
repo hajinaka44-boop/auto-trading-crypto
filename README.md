@@ -13,6 +13,15 @@ tutup manual), **Wallet** (hubungkan akun real, lihat bawah), **Jurnal** (filter
 **Atur/Pengaturan** (modal/risiko, mesin, update GitHub, kill switch, keamanan).
 Dark theme premium satu aksen emas; hijau/merah hanya buat naik/turun/sinyal.
 
+## Mode sensitivitas gerbang (v1.4.0)
+Pilihan di Pengaturan, tampil di Dashboard + papan syarat Scanner (tag INTI/pendukung):
+- **Seimbang (default)**: minimal **7/9 syarat DAN 5 syarat inti wajib lolos semua** —
+  skor, tren EMA, TF 1j/4j/harian searah, RSI sehat, tanpa divergensi berlawanan.
+  Yang boleh kendor cuma pendukung: ADX, volume, ruang gerak, stabil cukup 2 putaran.
+  Jadi aset oversold (RSI jebol) tetap tidak bisa masuk SHORT walau totalnya 7/9.
+- **Ketat**: wajib **9/9** semua syarat (stabil 3 putaran), jarang masuk, paling aman.
+Syarat adalah filter peluang, bukan jaminan hasil; SL/TP + risk manager tetap berlaku.
+
 ## Deteksi arah otomatis + Live (v1.3.0)
 - Mesin mendeteksi arah tiap aset dari skor dua arah (-100..+100), EMA9/EMA21, tren
   1 jam/4 jam/harian, ADX, RSI, volume, divergensi: **lagi naik pasang LONG, lagi turun
@@ -53,7 +62,7 @@ Ketik modal di Pengaturan, rencana aman langsung dihitung + preview live:
 ## Cara kerja auto long/short
 - Scanner menilai arah + 9 syarat per arah (long: skor ≥60, EMA naik, TF searah naik, ADX ≥20,
   RSI 45–72, volume, tanpa divergensi bearish, ruang naik, stabil 3 putaran; short cerminannya).
-- Cuma kalau 9/9 lolos mesin buka posisi paper searah tren. SL dari ATR/support-resistance (maks 4%), TP = 2× jarak SL,
+- Mesin buka posisi paper searah tren kalau lolos mode sensitivitas aktif (Seimbang 7/9+inti / Ketat 9/9, lihat atas). SL dari ATR/support-resistance (maks 4%), TP = 2× jarak SL,
   ukuran posisi dari risk manager otomatis mengikuti modal (lihat atas), trailing ke impas, cooldown 24 jam, kill switch.
 - Mesin jalan sebagai foreground service + notifikasi, scan tiap 15–240 menit (default 30).
   Android bisa menunda scan demi baterai; matikan optimasi baterai untuk aplikasi ini kalau mau lebih rajin.

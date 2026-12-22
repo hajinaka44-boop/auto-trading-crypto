@@ -1,6 +1,6 @@
 {
-  "versionName": "1.3.2",
-  "versionCode": 9,
+  "versionName": "1.4.0",
+  "versionCode": 10,
   "apk": "releases/auto-trading-crypto-gold.apk.b64",
-  "changelog": "v1.3.2: teks menu Wallet diperbarui menjadi keterangan Keamanan & Privasi profesional — seluruh data koneksi tersimpan aman di perangkat pengguna saja, API key terenkripsi Android Keystore, tidak dikirim ke server kami dan tidak dapat diakses owner/admin/pihak lain; gunakan API key trade-only tanpa izin withdraw; aplikasi tidak pernah meminta seed phrase/private key/kata sandi; mode trading paper/simulasi, koneksi akun hanya untuk melihat saldo dan kesiapan."
+  "changelog": "v1.4.0: mode sensitivitas gerbang masuk. Seimbang (default): minimal 7/9 syarat DAN 5 syarat inti wajib lolos semua (skor, tren EMA, TF 1j/4j/harian searah, RSI sehat, tanpa divergensi berlawanan); yang boleh kendor hanya pendukung (ADX, volume, ruang gerak, stabil cukup 2 putaran). Ketat: wajib 9/9. Pilihan di Pengaturan, tampil di Dashboard dan papan syarat Scanner dengan tag INTI/pendukung. Risk manager, LONG/SHORT paper, Live, dan Wallet tetap."
 }

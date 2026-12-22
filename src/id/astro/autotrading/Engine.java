@@ -24,6 +24,14 @@ public class Engine {
         public double price, change24, score, rsi, adx, ema9, ema21, atr, support, resistance, volRatio;
         public boolean[] gates = new boolean[9];
         public int gatesPassed, stable;
+        /** Syarat inti (wajib di semua mode): skor, EMA, TF searah, RSI, tanpa divergensi berlawanan.
+            Pendukung (boleh kendor di mode Seimbang): ADX, volume, ruang, stabil. */
+        public static final boolean[] GATE_CORE = {true,true,true,false,true,false,true,false,false};
+        public int corePassed;          // dari 5 syarat inti
+        public boolean eligible;        // lolos mode sensitivitas aktif
+        public boolean balancedMode = true;
+        public int requiredStable = 2;  // Seimbang 2 putaran, Ketat 3 putaran
+        public String modeLabel() { return balancedMode ? "Seimbang 7/9+inti" : "Ketat 9/9"; }
         public double[] spark = new double[0]; // close 4j terakhir buat sparkline UI
         public double macd;
         /** Arah terdeteksi otomatis: 1=LONG (pasang naik), -1=SHORT (pasang turun, paper), 0=SIDEWAYS/TUNGGU. */
@@ -37,7 +45,8 @@ public class Engine {
             "RSI 28-55 (sehat buat turun, belum oversold)","Volume mendukung","Tanpa divergensi bullish","Ruang turun cukup","Stabil 3 putaran"};
         public String gateText() {
             StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 9; i++) sb.append(gates[i] ? "✅ " : "⬜ ").append(gateNames[i]).append("\n");
+            for (int i = 0; i < 9; i++) sb.append(gates[i] ? "✅ " : "⬜ ").append(gateNames[i])
+                .append(GATE_CORE[i] ? " [inti]" : " [pendukung]").append("\n");
             return sb.toString().trim();
         }
     }
@@ -279,7 +288,10 @@ public class Engine {
 
         // Gerbang yang ditampilkan = arah terdeteksi (sideways: arah terdekat dari skor)
         boolean shortSide = s.side < 0 || (s.side == 0 && s.score < 0);
-        s.gateNames = shortSide ? Signal.GATE_SHORT : Signal.GATE_LONG;
+        s.balancedMode = store.balancedMode();
+        s.requiredStable = s.balancedMode ? 2 : 3;
+        s.gateNames = (shortSide ? Signal.GATE_SHORT : Signal.GATE_LONG).clone();
+        s.gateNames[8] = "Stabil " + s.requiredStable + " putaran";
         s.stable = shortSide ? stableShort : stableLong;
         if (shortSide) {
             s.gates[0] = s.score <= -60;
@@ -290,7 +302,7 @@ public class Engine {
             s.gates[5] = s.volRatio >= 0.9;
             s.gates[6] = !bullDiv;
             s.gates[7] = roomDownPct >= 4 || s.price <= sup * 1.005;
-            s.gates[8] = stableShort >= 3;
+            s.gates[8] = stableShort >= s.requiredStable;
         } else {
             s.gates[0] = s.score >= 60;
             s.gates[1] = s.ema9 > s.ema21 && s.price > s.ema21;
@@ -300,13 +312,19 @@ public class Engine {
             s.gates[5] = s.volRatio >= 0.9;
             s.gates[6] = !bearDiv;
             s.gates[7] = roomPct >= 4 || s.price >= res * 0.995;
-            s.gates[8] = stableLong >= 3;
+            s.gates[8] = stableLong >= s.requiredStable;
         }
         int passed = 0; for (boolean g : s.gates) if (g) passed++;
         s.gatesPassed = passed;
+        int core = 0;
+        for (int i = 0; i < 9; i++) if (Signal.GATE_CORE[i] && s.gates[i]) core++;
+        s.corePassed = core;
+        // Ketat: 9/9 semua. Seimbang: minimal 7/9 DAN 5 syarat inti wajib lolos semua,
+        // yang boleh kendor cuma pendukung (ADX/volume/ruang/stabil).
+        s.eligible = s.side != 0 && (s.balancedMode ? (passed >= 7 && core == 5) : passed == 9);
 
-        if (passed == 9 && s.side > 0) s.verdict = "AUTO LONG LAYAK ✅";
-        else if (passed == 9 && s.side < 0) s.verdict = "AUTO SHORT LAYAK ✅ PAPER";
+        if (s.eligible && s.side > 0) s.verdict = "AUTO LONG LAYAK ✅";
+        else if (s.eligible && s.side < 0) s.verdict = "AUTO SHORT LAYAK ✅ PAPER";
         else if (s.score >= 60) s.verdict = "NAIK KUAT, TUNGGU STABIL";
         else if (s.score <= -60) s.verdict = "TURUN KUAT, TUNGGU STABIL";
         else if (s.side > 0) s.verdict = "ARAH NAIK, BELUM LAYAK";
@@ -314,9 +332,10 @@ public class Engine {
         else s.verdict = "SIDEWAYS / TUNGGU";
 
         s.detail = String.format(Locale.US,
-            "Harga %s (%+.2f%% 24j) • Arah %s • Skor %.0f • RSI %.0f • ADX %.0f • Vol x%.2f\nEMA9 %s / EMA21 %s • Support %s • Resistance %s • Stabil %d/3 putaran",
+            "Harga %s (%+.2f%% 24j) • Arah %s • Skor %.0f • RSI %.0f • ADX %.0f • Vol x%.2f\nEMA9 %s / EMA21 %s • Support %s • Resistance %s • Stabil %d/%d putaran • Mode %s • Syarat %d/9 (inti %d/5)",
             Store.usd(s.price), s.change24, s.direction, s.score, s.rsi, s.adx, s.volRatio,
-            Store.usd(s.ema9), Store.usd(s.ema21), Store.usd(s.support), Store.usd(s.resistance), s.stable);
+            Store.usd(s.ema9), Store.usd(s.ema21), Store.usd(s.support), Store.usd(s.resistance), s.stable,
+            s.requiredStable, s.modeLabel(), s.gatesPassed, s.corePassed);
         return s;
     }
 
@@ -371,7 +390,7 @@ public class Engine {
     }
 
     /** Jalankan aturan auto paper dua arah: cek SL/TP posisi long/short, lalu buka posisi
-        searah tren yang lolos 9 syarat (long pasang naik, short pasang turun simulasi). */
+        searah tren yang lolos mode sensitivitas aktif (Ketat 9/9, atau Seimbang 7/9 + 5 inti wajib). */
     public static synchronized String runAuto(Context ctx, List<Signal> signals) {
         Store store = new Store(ctx);
         StringBuilder log = new StringBuilder();
@@ -412,13 +431,13 @@ public class Engine {
         }
         positions = kept;
 
-        // 2) Buka posisi searah tren yang lolos semua syarat (long/short paper)
+        // 2) Buka posisi searah tren yang lolos mode sensitivitas (long/short paper)
         if (store.killSwitch()) {
             log.append("Kill switch aktif, auto long/short mati. ");
         } else {
             Store.RiskPlan plan = store.plan();
             for (Signal s : signals) {
-                if (s.gatesPassed < 9 || s.side == 0) continue;
+                if (!s.eligible) continue;
                 if (positions.length() >= plan.maxPositions) {
                     log.append("Posisi sudah ").append(plan.maxPositions).append("/").append(plan.maxPositions)
                        .append(" (batas risk manager ").append(plan.tier.toLowerCase(Locale.US)).append("), stop nambah. ");
@@ -450,7 +469,8 @@ public class Engine {
                 cash -= valueIdr;
                 String msg = (s.side > 0 ? "AUTO LONG " : "AUTO SHORT (paper) ") + s.symbol
                     + " arah " + s.direction + " di " + Store.usd(s.price) + " senilai " + Store.rp(valueIdr)
-                    + " (skor " + String.format(Locale.US, "%.0f", s.score) + ", 9/9 syarat). SL " + Store.usd(sl)
+                    + " (skor " + String.format(Locale.US, "%.0f", s.score) + ", mode " + s.modeLabel()
+                    + ", syarat " + s.gatesPassed + "/9, inti " + s.corePassed + "/5). SL " + Store.usd(sl)
                     + " (" + (s.side > 0 ? "-" : "+") + String.format(Locale.US, "%.1f", slPct * 100) + "%, risiko maks " + Store.rp(valueIdr * slPct)
                     + ") • TP " + Store.usd(tp) + " (" + (s.side > 0 ? "+" : "-") + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +"
                     + Store.rp(valueIdr * slPct * 2) + "). Risk manager: " + plan.summary() + ".";
@@ -460,7 +480,8 @@ public class Engine {
         store.savePositions(positions);
         store.putDouble("cash", cash);
         store.putDouble("realized", realized);
-        if (log.length() == 0) log.append("Scan selesai, belum ada arah naik/turun yang lolos 9 syarat. Mesin nahan diri (TUNGGU), itu bagus.");
+        if (log.length() == 0) log.append("Scan selesai, belum ada arah naik/turun yang lolos mode "
+            + store.sensitivityLabel() + ". Mesin nahan diri (TUNGGU), itu bagus.");
         return log.toString().trim();
     }
 

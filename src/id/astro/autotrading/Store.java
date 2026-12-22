@@ -62,6 +62,18 @@ public class Store {
     public double kurs() { return getDouble("kurs", 16000); }
     public int intervalMin() { return p.getInt("intervalMin", 30); }
     public boolean killSwitch() { return p.getBoolean("killSwitch", false); }
+    /** Mode sensitivitas gerbang: "seimbang" (default, 7/9 + inti wajib) atau "ketat" (9/9). */
+    public String sensitivityMode() {
+        String m = p.getString("sensitivityMode", "seimbang");
+        return "ketat".equals(m) ? "ketat" : "seimbang";
+    }
+    public boolean balancedMode() { return "seimbang".equals(sensitivityMode()); }
+    public void setSensitivityMode(String m) {
+        p.edit().putString("sensitivityMode", "ketat".equals(m) ? "ketat" : "seimbang").apply();
+    }
+    public String sensitivityLabel() {
+        return balancedMode() ? "Seimbang · 7/9 + 5 inti wajib" : "Ketat · 9/9 semua wajib";
+    }
     public boolean serviceOn() { return p.getBoolean("serviceOn", false); }
     public static final String DEFAULT_REPO = "hajinaka44-boop/auto-trading-crypto";
     // Repo update hardcoded, tidak bisa diubah dari UI/pengaturan.

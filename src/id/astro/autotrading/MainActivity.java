@@ -362,11 +362,17 @@ public class MainActivity extends Activity {
         else if (store.serviceOn()) mTop.addView(chip("● JALAN", GREEN, alpha(GREEN, 30)));
         else mTop.addView(chip("MATI", MUT, alpha(BORDER, 160)));
         mesin.addView(mTop);
+        LinearLayout modeRow = row();
+        modeRow.setPadding(0, dp(8), 0, dp(2));
+        modeRow.addView(text("Mode sensitivitas", 12, MUT, false));
+        View spm = new View(this); modeRow.addView(spm, new LinearLayout.LayoutParams(0, 1, 1f));
+        modeRow.addView(chip(store.sensitivityLabel(), GOLD, alpha(GOLD, 28)));
+        mesin.addView(modeRow);
         long at = store.p.getLong("lastScanAt", 0);
         String last = store.p.getString("lastScan", "");
         mesin.addView(text(at > 0
             ? "Scan terakhir " + new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date(at)) + "\n" + last
-            : "Belum ada scan. Tekan tombol di bawah buat ambil harga asli Kraken, deteksi arah naik/turun, dan nilai 9 syarat auto long/short.",
+            : "Belum ada scan. Tekan tombol di bawah buat ambil harga asli Kraken, deteksi arah naik/turun, dan nilai syarat auto long/short mode " + store.sensitivityLabel() + ".",
             13, MUT, false));
         content.addView(mesin);
 
@@ -388,7 +394,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("Sinyal teratas"));
         if (lastSignals == null || lastSignals.isEmpty()) {
             content.addView(emptyState("◎", "Belum ada data pasar",
-                "Scan dulu bre. Mesin nilai BTC, ETH, SOL, XRP, ADA, LINK, AVAX, DOGE, dan emas pakai harga asli Kraken: lagi naik pasang LONG, lagi turun pasang SHORT (paper), sideways TUNGGU. Cuma jalan kalau 9/9 syarat arahnya lolos."));
+                "Scan dulu bre. Mesin nilai BTC, ETH, SOL, XRP, ADA, LINK, AVAX, DOGE, dan emas pakai harga asli Kraken: lagi naik pasang LONG, lagi turun pasang SHORT (paper), sideways TUNGGU. Jalan kalau lolos mode " + store.sensitivityLabel() + "."));
         } else {
             int n = Math.min(3, lastSignals.size());
             for (int i = 0; i < n; i++) content.addView(assetCard(lastSignals.get(i), true));
@@ -436,7 +442,8 @@ public class MainActivity extends Activity {
             + " · posisi " + posCount + "/" + plan.maxPositions
             + " · eksposur maks " + Store.rp(plan.maxExposureIdr) + " (" + Store.RiskPlan.trimPct(plan.exposurePct) + "%)"
             + " · cadangan cash " + Store.rp(plan.reserveIdr) + " nggak diganggu"
-            + " · cap " + Store.rp(plan.perPositionCapIdr) + "/posisi. TP selalu 2× jarak SL (R:R 1:2).",
+            + " · cap " + Store.rp(plan.perPositionCapIdr) + "/posisi. TP selalu 2× jarak SL (R:R 1:2)."
+            + " Gerbang masuk: mode " + store.sensitivityLabel() + ".",
             13, MUT, false));
         return c;
     }
@@ -600,7 +607,7 @@ public class MainActivity extends Activity {
         livePosBox.setOrientation(LinearLayout.VERTICAL);
         content.addView(livePosBox);
         fillLivePositions();
-        content.addView(text("SHORT di sini simulasi paper buat belajar membaca tren turun, bukan margin asli. Mesin tetap dibatasi risk manager modal + 9 syarat per arah.",
+        content.addView(text("SHORT di sini simulasi paper buat belajar membaca tren turun, bukan margin asli. Mesin tetap dibatasi risk manager modal + mode " + store.sensitivityLabel() + " per arah.",
             11, FAINT, false));
 
         liveHandler.removeCallbacks(liveLoop);
@@ -626,7 +633,7 @@ public class MainActivity extends Activity {
             r.setPadding(0, dp(6), 0, dp(6));
             r.addView(text(sig.symbol, 14, TXT, true));
             View sp = new View(this); r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-            r.addView(text(String.format(Locale.US, "skor %.0f · %d/9", sig.score, sig.gatesPassed), 12, MUT, false));
+            r.addView(text(String.format(Locale.US, "skor %.0f · %d/9 · inti %d/5", sig.score, sig.gatesPassed, sig.corePassed), 12, MUT, false));
             int dc = sig.side > 0 ? GREEN : sig.side < 0 ? RED : AMBER;
             TextView dcChip = chip(sig.side > 0 ? "▲ NAIK · LONG" : sig.side < 0 ? "▼ TURUN · SHORT" : "◆ SIDEWAYS",
                 dc, alpha(dc, 30));
@@ -647,7 +654,7 @@ public class MainActivity extends Activity {
         List<JSONObject> positions = Store.toList(store.positions());
         if (positions.isEmpty()) {
             livePosBox.addView(emptyState("▦", "Belum ada posisi live",
-                "Kalau ada tren naik/turun yang lolos 9/9 syarat, mesin buka posisi paper searah tren dan PnL-nya bergerak di sini."));
+                "Kalau ada tren naik/turun yang lolos mode " + store.sensitivityLabel() + ", mesin buka posisi paper searah tren dan PnL-nya bergerak di sini."));
             return;
         }
         for (JSONObject pos : positions) livePosBox.addView(positionCard(pos, true));
@@ -723,7 +730,7 @@ public class MainActivity extends Activity {
     // ================= Scanner =================
     void renderScanner() {
         content.addView(sectionTitle("Scanner sinyal"));
-        content.addView(text("Arah terdeteksi otomatis: NAIK = pasang LONG, TURUN = pasang SHORT (paper), SIDEWAYS = TUNGGU. Mesin cuma jalan kalau 9/9 syarat arahnya lolos. Ketuk kartu buat bedah.",
+        content.addView(text("Arah terdeteksi otomatis: NAIK = pasang LONG, TURUN = pasang SHORT (paper), SIDEWAYS = TUNGGU. Mode aktif: " + store.sensitivityLabel() + " — syarat inti (skor, EMA, TF searah, RSI, tanpa divergensi berlawanan) wajib lolos semua, pendukung (ADX, volume, ruang, stabil) boleh kendor di mode Seimbang. Ketuk kartu buat bedah.",
             13, MUT, false));
         content.addView(spacer(10));
         LinearLayout chips = row();
@@ -812,14 +819,14 @@ public class MainActivity extends Activity {
         // verdict + progress syarat
         card.addView(spacer(10));
         LinearLayout vRow = row();
-        int vc = s.gatesPassed == 9 ? GREEN : s.side != 0 ? AMBER : MUT;
+        int vc = s.eligible ? GREEN : s.side != 0 ? AMBER : MUT;
         vRow.addView(chip(s.verdict, vc, alpha(vc, 30)));
         View sp = new View(this); vRow.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        vRow.addView(text(s.gatesPassed + "/9 syarat", 12, MUT, true));
+        vRow.addView(text(s.gatesPassed + "/9 · inti " + s.corePassed + "/5", 12, MUT, true));
         card.addView(vRow);
         card.addView(spacer(8));
         BarView bar = new BarView(this);
-        bar.setProgress(s.gatesPassed / 9f, s.gatesPassed == 9 ? GREEN : GOLD);
+        bar.setProgress(s.gatesPassed / 9f, s.eligible ? GREEN : GOLD);
         bar.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
         card.addView(bar);
 
@@ -829,7 +836,7 @@ public class MainActivity extends Activity {
             grid1.addView(metric("RSI (4j)", String.format(Locale.US, "%.0f", s.rsi)), weight1());
             grid1.addView(metric("ADX", String.format(Locale.US, "%.0f", s.adx)), weight1());
             grid1.addView(metric("Volume", String.format(Locale.US, "x%.2f", s.volRatio)), weight1());
-            grid1.addView(metric("Stabil", s.stable + "/3"), weight1());
+            grid1.addView(metric("Stabil", s.stable + "/" + s.requiredStable), weight1());
             card.addView(grid1);
             card.addView(spacer(10));
             LinearLayout grid2 = row();
@@ -839,7 +846,11 @@ public class MainActivity extends Activity {
             grid2.addView(metric("Resistance", Store.usd(s.resistance)), weight1());
             card.addView(grid2);
             card.addView(divider());
-            card.addView(label("Papan 9 syarat " + (s.side < 0 || (s.side == 0 && s.score < 0) ? "SHORT (pasang turun, paper)" : "LONG (pasang naik)")));
+            card.addView(label("Papan syarat " + (s.side < 0 || (s.side == 0 && s.score < 0) ? "SHORT (pasang turun, paper)" : "LONG (pasang naik)")
+                + " · mode " + s.modeLabel()));
+            card.addView(text("Inti " + s.corePassed + "/5 wajib lolos semua · total " + s.gatesPassed + "/9"
+                + (s.balancedMode ? " (Seimbang: minimal 7/9 + inti lengkap)" : " (Ketat: wajib 9/9)"),
+                12, MUT, false));
             card.addView(spacer(6));
             for (int i = 0; i < 9; i++) {
                 LinearLayout g = row();
@@ -851,7 +862,11 @@ public class MainActivity extends Activity {
                 ip.setMargins(0, 0, dp(10), 0);
                 ic.setLayoutParams(ip);
                 g.addView(ic);
-                g.addView(text(s.gateNames[i], 13, s.gates[i] ? TXT : MUT, false));
+                g.addView(text(s.gateNames[i], 13, s.gates[i] ? TXT : MUT, false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                boolean core = Engine.Signal.GATE_CORE[i];
+                g.addView(chip(core ? "INTI" : "pendukung", core ? GOLD : MUT,
+                    alpha(core ? GOLD : BORDER, core ? 28 : 140)));
                 card.addView(g);
             }
             card.addView(divider());
@@ -867,10 +882,13 @@ public class MainActivity extends Activity {
                 + " · TP " + Store.usd(s.price + planSide * slDist * 2)
                 + " (" + (planSide > 0 ? "+" : "-") + String.format(Locale.US, "%.1f", slPct * 200) + "%, target +" + Store.rp(sz[2]) + ")",
                 13, TXT, false));
-            if (s.gatesPassed < 9) {
+            if (!s.eligible) {
                 card.addView(spacer(8));
-                card.addView(text("Kurang " + (9 - s.gatesPassed) + " syarat lagi. Mesin nahan diri sampai semuanya hijau — itu yang bikin risiko terkendali.",
-                    12, MUT, false));
+                String miss;
+                if (s.corePassed < 5) miss = "Syarat inti baru " + s.corePassed + "/5 — inti wajib lolos semua di mode apa pun, jadi mesin nahan diri. Itu rem pengamannya.";
+                else if (s.balancedMode) miss = "Inti sudah lengkap, total baru " + s.gatesPassed + "/9. Mode Seimbang butuh minimal 7/9, kurang " + (7 - s.gatesPassed) + " pendukung lagi.";
+                else miss = "Kurang " + (9 - s.gatesPassed) + " syarat lagi. Mode Ketat wajib 9/9, mesin nahan diri sampai semuanya hijau.";
+                card.addView(text(miss, 12, MUT, false));
             }
         } else if (!compact) {
             TextView hint = text("Ketuk buat bedah 9 syaratnya  ›", 11, FAINT, false);
@@ -901,7 +919,7 @@ public class MainActivity extends Activity {
         List<JSONObject> positions = Store.toList(store.positions());
         if (positions.isEmpty()) {
             content.addView(emptyState("▦", "Belum ada posisi",
-                "Mesin cuma buka posisi searah tren kalau ada aset yang lolos 9/9 syarat: naik LONG, turun SHORT (paper). Sideways? Nahan diri juga keputusan yang bener."));
+                "Mesin cuma buka posisi searah tren kalau ada aset yang lolos mode " + store.sensitivityLabel() + ": naik LONG, turun SHORT (paper). Sideways? Nahan diri juga keputusan yang bener."));
         }
         for (JSONObject pos : positions) content.addView(positionCard(pos, true));
         content.addView(spacer(4));
@@ -1235,6 +1253,32 @@ public class MainActivity extends Activity {
         modal.addView(save);
         content.addView(modal);
 
+        LinearLayout sens = cardBox();
+        sens.addView(label("Mode sensitivitas gerbang masuk"));
+        sens.addView(text("Ketat: wajib 9/9 syarat, jarang masuk, paling aman.\n"
+            + "Seimbang (default): minimal 7/9 syarat DAN 5 syarat inti wajib lolos semua "
+            + "(skor, tren EMA, TF 1j/4j/harian searah, RSI sehat, tanpa divergensi berlawanan). "
+            + "Yang boleh kendor cuma pendukung: ADX, volume, ruang gerak, dan stabil cukup 2 putaran.\n"
+            + "Syarat itu filter peluang, bukan jaminan hasil — SL/TP dan risk manager tetap jalan di kedua mode.",
+            13, MUT, false));
+        sens.addView(spacer(12));
+        LinearLayout sensRow = row();
+        boolean bal = store.balancedMode();
+        Button bBal = bal ? primaryBtn("✓ Seimbang · 7/9 + inti", v -> setSensitivity("seimbang"))
+                          : ghostBtn("Seimbang · 7/9 + inti", TXT, v -> setSensitivity("seimbang"));
+        bBal.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button bStrict = !bal ? primaryBtn("✓ Ketat · 9/9", v -> setSensitivity("ketat"))
+                              : ghostBtn("Ketat · 9/9", TXT, v -> setSensitivity("ketat"));
+        LinearLayout.LayoutParams sp2p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sp2p.setMargins(dp(10), 0, 0, 0);
+        bStrict.setLayoutParams(sp2p);
+        sensRow.addView(bBal); sensRow.addView(bStrict);
+        sens.addView(sensRow);
+        sens.addView(spacer(8));
+        sens.addView(text("Aktif sekarang: " + store.sensitivityLabel() + ". Berlaku mulai scan berikutnya.",
+            12, GOLD, true));
+        content.addView(sens);
+
         LinearLayout mesin = cardBox();
         mesin.addView(label("Mesin latar belakang"));
         mesin.addView(text(store.serviceOn()
@@ -1294,6 +1338,13 @@ public class MainActivity extends Activity {
     }
 
     // ================= aksi =================
+    void setSensitivity(String mode) {
+        if (mode.equals(store.sensitivityMode())) { toast("Mode " + store.sensitivityLabel() + " sudah aktif bre."); return; }
+        store.setSensitivityMode(mode);
+        store.addJournal("Mode sensitivitas diganti: " + store.sensitivityLabel() + ".");
+        toast("Mode aktif: " + store.sensitivityLabel());
+        render();
+    }
     void toggleKill() {
         boolean k = !store.killSwitch();
         store.p.edit().putBoolean("killSwitch", k).apply();
@@ -1348,7 +1399,7 @@ public class MainActivity extends Activity {
             interval = Math.max(15, Math.min(240, interval));
             store.saveSettings(modal, risk, kurs, interval);
             Store.RiskPlan plan = store.plan();
-            store.addJournal("Risk manager: " + plan.summary() + ".");
+            store.addJournal("Risk manager: " + plan.summary() + ". Mode sensitivitas: " + store.sensitivityLabel() + ".");
             toast("Disimpan bre. " + plan.summary());
             render();
         } catch (Exception e) { toast("Ada isian yang nggak valid bre."); }
